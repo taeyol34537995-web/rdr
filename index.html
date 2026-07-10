@@ -1,0 +1,2772 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+<title>RDR — Radar for Dynamic Road-shops</title>
+
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0a0c10">
+<link rel="icon" href="favicon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="RDR">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rubik:wght@400;500;600;700&display=swap');
+
+  :root{
+    --bg-deep:#020304;
+    --panel:#0a0c10;
+    --panel-2:#0e1116;
+    --hairline:#1c212b;
+    --text:#eef1f5;
+    --muted:#6b7482;
+    --muted-2:#4a515c;
+
+    --neon-green:#00ff66;
+    --neon-purple:#9933ff;
+    --neon-cyan:#00e5ff;
+
+    --accent:#00ff66;
+    --accent-rgb:0,255,102;
+  }
+
+  *{ box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
+  html,body{ height:100%; margin:0; }
+  body{
+    background:
+      radial-gradient(circle at 50% 20%, #0c1014 0%, var(--bg-deep) 60%);
+    color:var(--text);
+    font-family:'Rubik', -apple-system, BlinkMacSystemFont, sans-serif;
+    display:flex; align-items:center; justify-content:center;
+    min-height:100vh; padding:24px;
+    overflow:hidden;
+  }
+
+  /* ---------------- Phone frame ---------------- */
+  .phone{
+    position:relative;
+    width:min(400px, 92vw);
+    height:min(860px, 94vh);
+    background:linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);
+    border-radius:44px;
+    border:1px solid #14171d;
+    box-shadow:
+      0 0 0 8px #000,
+      0 0 40px rgba(var(--accent-rgb), 0.10),
+      0 30px 80px rgba(0,0,0,0.6);
+    overflow:hidden;
+    display:flex;
+    flex-direction:column;
+    transition: box-shadow 0.6s ease;
+  }
+
+  .phone::before{ /* notch */
+    content:"";
+    position:absolute;
+    top:0; left:50%; transform:translateX(-50%);
+    width:120px; height:22px;
+    background:#000;
+    border-radius:0 0 16px 16px;
+    z-index:50;
+  }
+
+  /* On an actual phone (touch + coarse pointer), drop the decorative
+     desktop "phone mockup" frame entirely and go full-bleed — otherwise
+     you get a phone-inside-a-phone effect. The mockup frame is only
+     useful when previewing on a desktop browser. */
+  @media (hover: none) and (pointer: coarse){
+    body{ padding:0; }
+    .phone{
+      width:100vw;
+      height:100vh;
+      height:100dvh;
+      border-radius:0;
+      border:none;
+      box-shadow:none;
+    }
+    .phone::before{ display:none; }
+    .statusbar{
+      padding-top: max(16px, env(safe-area-inset-top));
+    }
+    .scan-wrap{
+      bottom: max(56px, calc(56px + env(safe-area-inset-bottom)));
+    }
+    .range-panel{
+      top: max(52px, calc(52px + env(safe-area-inset-top)));
+    }
+  }
+
+  /* ---------------- Status bar ---------------- */
+  .statusbar{
+    display:flex; justify-content:space-between; align-items:center;
+    padding:16px 26px 4px;
+    font-size:12px; color:var(--muted);
+    letter-spacing:0.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------------- Tab bar ---------------- */
+  .tabbar{
+    display:flex; justify-content:center;
+    margin:14px 20px 0;
+    position:relative;
+    z-index:41;
+  }
+  .cat-pill-main{
+    display:flex; align-items:center; justify-content:center; gap:6px;
+    padding:10px 22px;
+    border-radius:999px;
+    border:1px solid rgba(var(--accent-rgb), 0.5);
+    background: rgba(var(--accent-rgb), 0.08);
+    color: var(--accent);
+    font-family:'Rubik', sans-serif;
+    font-size:14px; font-weight:700;
+    cursor:pointer;
+    box-shadow: 0 0 14px rgba(var(--accent-rgb), 0.3), inset 0 0 8px rgba(var(--accent-rgb), 0.1);
+    transition: all 0.3s ease;
+  }
+  .cat-pill-main:focus-visible{ outline: 2px solid var(--accent); outline-offset: 2px; }
+  .tab-chevron{
+    display:inline-block;
+    font-size:9px;
+    margin-left:2px;
+    opacity:0.7;
+    transition: transform 0.2s ease;
+  }
+  .cat-pill-main.grid-open .tab-chevron{ transform:rotate(180deg); }
+
+  /* Pickers float OVER the radar instead of pushing it — opening them
+     used to shrink the radar-wrap, breaking the 1:1 aspect ratio and
+     squashing the scan ripples into ovals. */
+  .cat-popovers{
+    position:relative;
+    height:0;
+    z-index:40;
+  }
+  .cat-grid{
+    position:absolute; left:20px; right:20px; top:8px;
+    z-index:2;
+    max-height:0;
+    overflow:hidden;
+    opacity:0;
+    transition: max-height 0.25s ease, opacity 0.2s ease;
+    display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;
+  }
+  .cat-grid.open{
+    max-height:160px;
+    opacity:1;
+    padding:12px;
+    background: rgba(12,15,20,0.97);
+    border:1px solid var(--hairline);
+    border-radius:16px;
+    box-shadow: 0 14px 34px rgba(0,0,0,0.55);
+  }
+  .cat-grid-item{
+    display:flex; flex-direction:column; align-items:center; gap:4px;
+    padding:10px 4px;
+    border-radius:12px;
+    border:1px solid var(--hairline);
+    background:rgba(255,255,255,0.03);
+    color:var(--muted);
+    font-size:11px; font-weight:600;
+    cursor:pointer;
+    transition: all 0.2s ease;
+  }
+  .cat-grid-item .cgi-icon{ font-size:20px; }
+  .cat-grid-item.active{
+    color: var(--item-accent, var(--accent));
+    border-color: var(--item-accent, var(--accent));
+    background: rgba(255,255,255,0.06);
+  }
+  .cat-grid-item:focus-visible{ outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .cat-dropdown{
+    position:absolute; left:20px; right:20px; top:8px;
+    z-index:1;
+    max-height:0;
+    overflow:hidden;
+    opacity:0;
+    transition: max-height 0.25s ease, opacity 0.2s ease;
+    display:flex; flex-wrap:wrap; gap:6px;
+  }
+  .cat-dropdown.open{
+    max-height:120px;
+    opacity:1;
+    padding:10px;
+    background: rgba(12,15,20,0.97);
+    border:1px solid var(--hairline);
+    border-radius:14px;
+    box-shadow: 0 14px 34px rgba(0,0,0,0.55);
+  }
+  .cat-pill{
+    padding:7px 13px;
+    border-radius:999px;
+    border:1px solid var(--hairline);
+    background:rgba(255,255,255,0.03);
+    color:var(--muted);
+    font-size:12px; font-weight:600;
+    cursor:pointer;
+    transition: all 0.2s ease;
+  }
+  .cat-pill.active{
+    color: var(--accent);
+    border-color: rgba(var(--accent-rgb),0.55);
+    background: rgba(var(--accent-rgb),0.1);
+  }
+  .cat-pill:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+
+  .sys-status{
+    text-align:center;
+    font-size:10px;
+    color:var(--muted-2);
+    letter-spacing:0.3px;
+    padding:6px 20px 0;
+    min-height:14px;
+    transition: color 0.3s ease;
+  }
+  .sys-status.error{ color:#ff6b6b; }
+  .sys-status.ok{ color:var(--accent); }
+
+  .debug-toggle{
+    display:block;
+    margin:4px auto 0;
+    font-size:9px;
+    color:var(--muted-2);
+    background:none;
+    border:1px solid var(--hairline);
+    border-radius:999px;
+    padding:3px 10px;
+    cursor:pointer;
+    letter-spacing:0.3px;
+  }
+  .debug-toggle.active{ color:var(--accent); border-color:rgba(var(--accent-rgb),0.4); }
+
+  .debug-panel{
+    display:none;
+    margin:6px 20px 0;
+    padding:8px 10px;
+    background:#000;
+    border:1px solid var(--hairline);
+    border-radius:8px;
+    font-family:'Courier New', monospace;
+    font-size:9.5px;
+    line-height:1.5;
+    color:#8fe89a;
+    max-height:150px;
+    overflow-y:auto;
+    white-space:pre-wrap;
+    word-break:break-all;
+  }
+  .debug-panel.show{ display:block; }
+
+  /* ---------------- Radar area ---------------- */
+  .radar-wrap{
+    flex:1;
+    position:relative;
+    display:flex; align-items:center; justify-content:center;
+    overflow:hidden;
+    padding-bottom: 64px;
+  }
+
+  .map-bg{
+    position:absolute; inset:0;
+    background: radial-gradient(circle at 50% 42%, #0d1219 0%, #050708 72%);
+    overflow:hidden;
+    pointer-events:none;
+  }
+  .map-bg-inner{
+    position:absolute; inset:0;
+    width:100%; height:100%;
+    opacity:0.55;
+    filter: invert(90%) hue-rotate(180deg) saturate(1.5) brightness(1) contrast(1.15);
+    transition: transform 0.4s ease;
+    transform-origin: center center;
+    pointer-events:none;
+  }
+  .map-bg-inner.no-transition{ transition:none !important; }
+  /* Oversized square wrapper so the map can rotate with the compass
+     heading without exposing empty corners. Pings/rings stay fixed —
+     only this layer turns. */
+  .map-rotator{
+    position:absolute; top:50%; left:50%;
+    width:150vmax; height:150vmax;
+    margin:-75vmax 0 0 -75vmax;
+    transition: transform 0.15s ease-out;
+    will-change: transform;
+    pointer-events:none;
+  }
+  #kakaoMapReal{
+    position:absolute; inset:0;
+    width:100%; height:100%;
+    pointer-events:none;
+  }
+
+  .radar{
+    position:relative;
+    width:94%;
+    aspect-ratio: 1 / 1;
+    max-height:94%;
+    border-radius:50%;
+    transition: transform 0.4s ease;
+  }
+  .radar.no-transition{ transition:none; }
+
+  .radar-rotator{
+    position:absolute; inset:0;
+    transition: transform 0.15s ease-out;
+    will-change: transform;
+  }
+
+  .icon-btn{
+    position:absolute;
+    top:10px;
+    width:34px; height:34px;
+    border-radius:50%;
+    border:1px solid var(--hairline);
+    background:rgba(255,255,255,0.04);
+    color:var(--muted);
+    font-size:15px;
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer;
+    z-index:20;
+    transition: all 0.3s ease;
+  }
+  .icon-btn.active{
+    color: var(--accent);
+    border-color: rgba(var(--accent-rgb), 0.6);
+    box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.35);
+  }
+  .icon-btn:focus-visible{ outline: 2px solid var(--accent); outline-offset: 2px; }
+  .icon-btn.pos-tr{ right:10px; }
+  .icon-btn.pos-tr2{ right:52px; }
+  .icon-btn.pos-tl{ left:10px; }
+  .icon-btn.pos-tl2{ left:52px; }
+  .icon-btn.pos-tl3{ left:94px; display:none; }
+  .icon-btn.pos-tl3.show{ display:flex; }
+
+  .zone-overlay{
+    position:absolute; top:50%; left:50%;
+    width:88%; height:88%;
+    transform:translate(-50%,-50%);
+    border-radius:50%;
+    pointer-events:none;
+  }
+
+  .ring{
+    position:absolute; top:50%; left:50%;
+    transform:translate(-50%,-50%);
+    border-radius:50%;
+    border:1px solid rgba(255,255,255,0.07);
+  }
+  .ring.r1{ width:32%; height:32%; }
+  .ring.r2{ width:60%; height:60%; }
+  .ring.r3{ width:88%; height:88%; border-color: rgba(255,255,255,0.10); }
+
+  .active-ring{
+    position:absolute; top:50%; left:50%;
+    width:32%; height:32%;
+    transform:translate(-50%,-50%);
+    border-radius:50%;
+    border:1.5px solid rgba(var(--accent-rgb), 0.8);
+    box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.4), inset 0 0 10px rgba(var(--accent-rgb), 0.15);
+    pointer-events:none;
+  }
+  .active-ring.no-transition, .zone-overlay.no-transition{ transition:none !important; }
+
+  .crosshair{
+    position:absolute; top:50%; left:50%;
+    width:100%; height:1px;
+    background: rgba(255,255,255,0.05);
+    transform: translate(-50%,-50%);
+  }
+  .crosshair.vert{ width:1px; height:100%; }
+
+  .my-marker{
+    position:absolute; top:50%; left:50%;
+    width:26px; height:26px;
+    margin:-13px 0 0 -13px;
+    border-radius:50%;
+    background:#fff;
+    border:4px solid var(--accent);
+    box-shadow: 0 0 10px 3px rgba(var(--accent-rgb), 0.7);
+    z-index:6;
+    cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    font-size:13px;
+    line-height:1;
+    transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.15s ease;
+  }
+  .my-marker:active{ transform: scale(0.9); }
+  .my-marker.has-emoji{ background:#12141a; }
+  .my-marker::after{
+    content:"";
+    position:absolute; top:50%; left:50%;
+    width:26px; height:26px;
+    margin:-13px 0 0 -13px;
+    border-radius:50%;
+    border:1px solid rgba(var(--accent-rgb), 0.6);
+    animation: pulseRing 2.2s ease-out infinite;
+    pointer-events:none;
+  }
+  @keyframes pulseRing{
+    0%{ transform:scale(0.6); opacity:0.9; }
+    100%{ transform:scale(4.2); opacity:0; }
+  }
+
+  /* 갸루 모드 — sparkly pink/gold palette, independent of category theme */
+  .my-marker.gyaru-mode{
+    border-color:#ff6ec7;
+    background: linear-gradient(135deg, #fff0f8, #ffe4f4);
+    box-shadow: 0 0 14px 4px rgba(255,110,199,0.75), 0 0 0 2px rgba(255,214,120,0.5);
+  }
+  .my-marker.gyaru-mode::after{
+    border-color: rgba(255,110,199,0.7);
+  }
+  .marker-sparkle{
+    display:none;
+    position:absolute;
+    font-size:11px;
+    animation: markerTwinkle 1.5s ease-in-out infinite;
+    pointer-events:none;
+  }
+  .my-marker.gyaru-mode .marker-sparkle{ display:block; }
+  .marker-sparkle.s1{ top:-13px; left:-11px; animation-delay:0s; }
+  .marker-sparkle.s2{ bottom:-11px; right:-13px; animation-delay:0.5s; }
+  @keyframes markerTwinkle{
+    0%,100%{ opacity:0.25; transform:scale(0.75); }
+    50%{ opacity:1; transform:scale(1.15); }
+  }
+
+  /* found-count / status toast */
+  .found-toast{
+    position:absolute;
+    top:5%; left:50%;
+    transform:translateX(-50%) translateY(-6px);
+    font-family:'Orbitron', sans-serif;
+    font-size:11px; font-weight:700; letter-spacing:0.5px;
+    color:var(--accent);
+    background:rgba(5,6,7,0.75);
+    border:1px solid rgba(var(--accent-rgb),0.4);
+    padding:7px 16px;
+    border-radius:999px;
+    opacity:0;
+    box-shadow:0 0 14px rgba(var(--accent-rgb),0.25);
+    transition: opacity 0.35s ease, transform 0.35s ease;
+    pointer-events:none;
+    z-index:15;
+    white-space:nowrap;
+  }
+  .found-toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+
+  /* sweep — sized dynamically to match the selected radius */
+  .sweep{
+    position:absolute; top:50%; left:50%;
+    transform:translate(-50%,-50%) rotate(0deg);
+    width:32%; height:32%;
+    border-radius:50%;
+    background: conic-gradient(from 0deg,
+      transparent 0deg,
+      rgba(var(--accent-rgb), 0) 300deg,
+      rgba(var(--accent-rgb), 0.55) 344deg,
+      rgba(var(--accent-rgb), 0.85) 360deg);
+    opacity:0;
+    pointer-events:none;
+  }
+  .sweep.scanning{
+    opacity:1;
+    animation: sweepSpin 1s linear 2;
+  }
+  @keyframes sweepSpin{
+    from{ transform:translate(-50%,-50%) rotate(0deg); }
+    to{ transform:translate(-50%,-50%) rotate(360deg); }
+  }
+
+  .ripple{
+    position:absolute; top:50%; left:50%;
+    width:10px; height:10px;
+    margin:-5px 0 0 -5px;
+    border-radius:50%;
+    border:1px solid rgba(var(--accent-rgb), 0.8);
+    opacity:0;
+    pointer-events:none;
+  }
+  .ripple.go{
+    animation: rippleOut 2s ease-out forwards;
+  }
+  .ripple.go.d2{ animation-delay: 0.4s; }
+  .ripple.go.d3{ animation-delay: 0.8s; }
+  @keyframes rippleOut{
+    0%{ transform:scale(1); opacity:0.9; }
+    100%{ transform:scale(var(--ripple-scale, 38)); opacity:0; }
+  }
+
+  /* ---------------- SCAN button (bottom center) ---------------- */
+  .scan-wrap{
+    position:absolute;
+    left:50%; bottom:56px;
+    transform:translateX(-50%);
+    z-index:40;
+    transition: opacity 0.3s ease, transform 0.3s ease;
+  }
+  .scan-wrap.faded{
+    opacity:0;
+    transform:translateX(-50%) scale(0.75) translateY(20px);
+    pointer-events:none;
+  }
+
+  .vital-box{
+    position:absolute;
+    left: calc(50% + 56px);
+    bottom:74px;
+    width:66px; height:38px;
+    border-radius:10px;
+    border:1px solid var(--hairline);
+    background:rgba(255,255,255,0.03);
+    overflow:hidden;
+    z-index:40;
+    display:flex; align-items:center; justify-content:center;
+    transition: opacity 0.3s ease, transform 0.3s ease;
+  }
+  .vital-box.faded{
+    opacity:0;
+    transform:scale(0.75) translateY(20px);
+    pointer-events:none;
+  }
+  .vital-wave{
+    width:200%; height:60%;
+    color: var(--accent);
+    animation: vitalScroll 1.6s linear infinite;
+  }
+  .vital-box.warn .vital-wave{
+    color:#ff6b6b;
+    animation-duration: 3.2s;
+  }
+  @keyframes vitalScroll{
+    from{ transform:translateX(0); }
+    to{ transform:translateX(-50%); }
+  }
+  .vital-dot{
+    position:absolute; top:5px; right:6px;
+    width:6px; height:6px; border-radius:50%;
+    background: var(--accent);
+    box-shadow: 0 0 6px 2px rgba(var(--accent-rgb),0.8);
+    animation: vitalDotPulse 1.2s ease-in-out infinite;
+  }
+  .vital-box.warn .vital-dot{
+    background:#ff6b6b;
+    box-shadow:0 0 6px 2px rgba(255,107,107,0.8);
+    animation:none;
+    opacity:0.9;
+  }
+  @keyframes vitalDotPulse{
+    0%,100%{ opacity:1; }
+    50%{ opacity:0.35; }
+  }
+
+  .scan-btn{
+    width:76px; height:76px;
+    border-radius:50%;
+    border:1.5px solid rgba(var(--accent-rgb), 0.8);
+    background: radial-gradient(circle at 50% 35%, rgba(var(--accent-rgb),0.16), #050607);
+    color: var(--accent);
+    font-family:'Orbitron', sans-serif;
+    font-weight:700;
+    font-size:13px;
+    letter-spacing:1.5px;
+    cursor:pointer;
+    box-shadow: 0 0 22px rgba(var(--accent-rgb), 0.5), 0 8px 24px rgba(0,0,0,0.6), inset 0 0 16px rgba(var(--accent-rgb), 0.15);
+    transition: transform 0.15s ease, box-shadow 0.4s ease, border-color 0.4s ease, color 0.4s ease;
+  }
+  .scan-btn:active{ transform: scale(0.94); }
+  .scan-btn:disabled{ cursor:default; }
+  .scan-btn:focus-visible{ outline: 2px solid var(--accent); outline-offset: 4px; }
+  .scan-btn.scanning{
+    animation: scanPulse 1s ease-in-out infinite;
+  }
+  @keyframes scanPulse{
+    0%,100%{ box-shadow: 0 0 22px rgba(var(--accent-rgb), 0.5), 0 8px 24px rgba(0,0,0,0.6), inset 0 0 16px rgba(var(--accent-rgb), 0.15); }
+    50%{ box-shadow: 0 0 34px rgba(var(--accent-rgb), 0.85), 0 8px 24px rgba(0,0,0,0.6), inset 0 0 22px rgba(var(--accent-rgb), 0.3); }
+  }
+
+  .hint{
+    position:absolute;
+    left:50%; bottom:144px;
+    transform:translateX(-50%);
+    font-size:10.5px; color:var(--muted-2);
+    letter-spacing:1.5px;
+    text-transform:uppercase;
+    white-space:nowrap;
+    z-index:39;
+    transition: opacity 0.3s ease;
+  }
+
+  /* ---------------- Range panel (top-left icon popover) ---------------- */
+  .range-panel{
+    position:absolute;
+    top:52px; left:10px;
+    width:220px;
+    z-index:25;
+    background: linear-gradient(180deg, #101319 0%, #0b0d12 100%);
+    border:1px solid var(--hairline);
+    border-radius:16px;
+    padding:16px 16px 20px;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.55);
+    transform-origin: top left;
+    transform: scale(0.85) translateY(-6px);
+    opacity:0;
+    pointer-events:none;
+    transition: transform 0.22s ease, opacity 0.22s ease;
+  }
+  .range-panel.open{
+    opacity:1;
+    transform: scale(1) translateY(0);
+    pointer-events:auto;
+  }
+  .range-panel-title{
+    font-family:'Orbitron', sans-serif;
+    font-size:11px; font-weight:700;
+    letter-spacing:0.8px;
+    color: var(--accent);
+    text-align:center;
+    margin-bottom:16px;
+  }
+  .h-slider-inline{
+    display:flex; align-items:center; gap:10px;
+  }
+  .h-slider-label{
+
+    font-family:'Orbitron', sans-serif;
+    font-size:9px; font-weight:700;
+    color: var(--muted-2);
+    letter-spacing:0.5px;
+    flex-shrink:0;
+  }
+  .h-slider-track{
+    position:relative;
+    flex:1;
+    height:8px;
+    border-radius:999px;
+    background: rgba(255,255,255,0.06);
+    border:1px solid var(--hairline);
+    cursor:pointer;
+    touch-action:none;
+  }
+  .h-slider-fill{
+    position:absolute; top:0; bottom:0; left:0;
+    border-radius:999px;
+    background: linear-gradient(90deg, rgba(var(--accent-rgb),0.35) 0%, var(--accent) 100%);
+    box-shadow: 0 0 10px rgba(var(--accent-rgb),0.55);
+  }
+  .h-slider-thumb{
+    position:absolute; top:50%;
+    width:22px; height:22px;
+    margin:-11px 0 0 -11px;
+    border-radius:50%;
+    background: var(--panel-2);
+    border:2px solid var(--accent);
+    box-shadow: 0 0 10px rgba(var(--accent-rgb),0.7);
+    cursor:grab;
+  }
+  .h-slider-thumb:active{ cursor:grabbing; }
+  .h-slider-track.no-transition .h-slider-fill,
+  .h-slider-track.no-transition .h-slider-thumb{ transition:none !important; }
+
+  .h-slider-value{
+    position:absolute;
+    bottom:20px;
+    transform:translateX(-50%);
+    font-family:'Orbitron', sans-serif;
+    font-size:11px; font-weight:700;
+    color: var(--accent);
+    background:rgba(5,6,7,0.85);
+    border:1px solid rgba(var(--accent-rgb),0.5);
+    padding:4px 9px;
+    border-radius:8px;
+    white-space:nowrap;
+    box-shadow: 0 0 8px rgba(var(--accent-rgb),0.35);
+    pointer-events:none;
+  }
+
+  .pings{ position:absolute; inset:0; z-index:7; pointer-events:none; }
+  .ping{
+    position:absolute;
+    width:14px; height:14px;
+    margin:-7px 0 0 -7px;
+    border-radius:50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px 3px rgba(var(--accent-rgb), 0.85);
+    border:none;
+    padding:0; cursor:pointer;
+    opacity:0;
+    pointer-events:auto;
+    transform:scale(0.3);
+    transition: transform 0.3s cubic-bezier(.34,1.56,.64,1), opacity 0.3s ease;
+    animation: pingBlink 1.8s ease-in-out infinite;
+    animation-play-state: paused;
+  }
+  .ping.show{
+    opacity:1; transform:scale(1);
+    animation-play-state: running;
+  }
+  .ping.selected{
+    box-shadow: 0 0 0 4px rgba(var(--accent-rgb),0.25), 0 0 14px 4px rgba(var(--accent-rgb), 1);
+  }
+  @keyframes pingBlink{
+    0%,100%{ box-shadow: 0 0 10px 3px rgba(var(--accent-rgb), 0.85); }
+    50%{ box-shadow: 0 0 4px 1px rgba(var(--accent-rgb), 0.45); }
+  }
+  .ping:focus-visible{ outline: 2px solid #fff; outline-offset: 3px; }
+
+  /* ---------------- Info card (shop details only) ---------------- */
+  .card-scrim{
+    position:absolute; inset:0;
+    background: rgba(0,0,0,0.0);
+    pointer-events:none;
+    transition: background 0.4s ease;
+    z-index:20;
+  }
+  .card-scrim.show{ background: rgba(0,0,0,0.45); pointer-events:auto; }
+
+  .info-card{
+    position:absolute;
+    left:0; right:0; bottom:0;
+    background: linear-gradient(180deg, #101319 0%, #0b0d12 100%);
+    border-top:1px solid var(--hairline);
+    border-radius:26px 26px 0 0;
+    padding:10px 26px 30px;
+    transform: translateY(calc(100% - 20px));
+    transition: transform 0.45s cubic-bezier(.32,.72,0,1);
+    z-index:30;
+    box-shadow: 0 -10px 40px rgba(0,0,0,0.5);
+  }
+  .info-card.open{ transform: translateY(0); }
+
+  .handle{
+    width:40px; height:4px;
+    background:#2a2f3a;
+    border-radius:4px;
+    margin:6px auto 18px;
+    cursor:pointer;
+  }
+
+  .shop-name{
+    font-family:'Orbitron', sans-serif;
+    font-size:19px; font-weight:700;
+    margin:0 0 10px;
+    color:#fff;
+    letter-spacing:0.5px;
+  }
+  .shop-meta{
+    display:flex; align-items:center; gap:10px;
+    margin-bottom:22px;
+  }
+  .shop-tag{
+    font-size:11.5px; font-weight:600;
+    padding:5px 12px;
+    border-radius:999px;
+    border:1px solid rgba(var(--accent-rgb), 0.5);
+    color:var(--accent);
+    background: rgba(var(--accent-rgb), 0.08);
+  }
+  .shop-dist{
+    font-size:13px; color:var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .shop-dist::before{ content:"·"; margin-right:10px; color:var(--muted-2); }
+
+  .info-btn-row{
+    display:flex; gap:10px;
+  }
+  .navigate-btn{
+    width:100%;
+    padding:16px;
+    margin-bottom:10px;
+    border-radius:16px;
+    border:1.5px solid var(--accent);
+    background: linear-gradient(135deg, rgba(var(--accent-rgb),0.18), rgba(var(--accent-rgb),0.06));
+    color: var(--accent);
+    font-family:'Orbitron', sans-serif;
+    font-size:14px; font-weight:700;
+    letter-spacing:1.5px;
+    cursor:pointer;
+    box-shadow: 0 0 20px rgba(var(--accent-rgb), 0.35);
+    transition: all 0.3s ease;
+  }
+  .navigate-btn:hover{ background: linear-gradient(135deg, rgba(var(--accent-rgb),0.28), rgba(var(--accent-rgb),0.1)); }
+  .navigate-btn:active{ transform: scale(0.98); }
+  .navigate-btn:focus-visible{ outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  .go-btn{
+    flex:1;
+    padding:15px;
+    border-radius:16px;
+    border:1.5px solid var(--accent);
+    background: rgba(var(--accent-rgb), 0.08);
+    color: var(--accent);
+    font-family:'Orbitron', sans-serif;
+    font-size:13px; font-weight:700;
+    letter-spacing:2px;
+    cursor:pointer;
+    box-shadow: 0 0 18px rgba(var(--accent-rgb), 0.3);
+    transition: all 0.3s ease;
+  }
+  .go-btn:hover{ background: rgba(var(--accent-rgb), 0.18); }
+  .go-btn:active{ transform: scale(0.98); }
+  .go-btn:focus-visible{ outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  .share-btn{
+    flex:0 0 auto;
+    padding:15px 18px;
+    border-radius:16px;
+    border:1.5px solid var(--hairline);
+    background: rgba(255,255,255,0.04);
+    color: var(--text);
+    font-family:'Rubik', sans-serif;
+    font-size:13px; font-weight:600;
+    cursor:pointer;
+    transition: all 0.3s ease;
+    white-space:nowrap;
+  }
+  .share-btn:hover{ background: rgba(255,255,255,0.08); }
+  .share-btn:active{ transform: scale(0.98); }
+  .share-btn:focus-visible{ outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  /* ---------------- Today's discovery log ---------------- */
+  .log-sheet{
+    z-index:32;
+  }
+  .log-title{
+    font-family:'Orbitron', sans-serif;
+    font-size:16px; font-weight:700;
+    color:#fff;
+    margin:0 0 16px;
+    letter-spacing:0.3px;
+  }
+  .log-grid{
+    display:grid;
+    grid-template-columns: 1fr;
+    gap:8px;
+    max-height:46vh;
+    overflow-y:auto;
+    padding-bottom:6px;
+  }
+  .log-card{
+    display:flex; align-items:center; gap:10px;
+    border-radius:12px;
+    padding:11px 12px;
+    background: rgba(255,255,255,0.03);
+    border:1px solid var(--hairline);
+    border-left: 3px solid var(--card-accent, var(--accent));
+    min-width:0;
+  }
+  .log-card .lc-name{
+    font-family:'Rubik', sans-serif;
+    font-size:13px; font-weight:700;
+    color:#fff;
+    flex:1; min-width:0;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .log-card .lc-tag{
+    font-size:10.5px;
+    color: var(--card-accent, var(--accent));
+    white-space:nowrap;
+    max-width:32%;
+    overflow:hidden; text-overflow:ellipsis;
+  }
+  .log-card .lc-dist{
+    font-size:10.5px;
+    color: var(--muted);
+    white-space:nowrap;
+  }
+  .log-empty{
+    display:none;
+    text-align:center;
+    font-size:13px;
+    color:var(--muted);
+    line-height:1.6;
+    padding:30px 10px 10px;
+  }
+  .log-grid.hidden{ display:none; }
+  .log-empty.show{ display:block; }
+
+  /* ---------------- Compass navigation overlay ("따라가기") ---------------- */
+  .nav-overlay{
+    position:absolute; inset:0;
+    z-index:60;
+    background: var(--panel);
+    display:flex; flex-direction:column; align-items:center;
+    opacity:0;
+    pointer-events:none;
+    transition: opacity 0.3s ease;
+  }
+  .nav-overlay.open{ opacity:1; pointer-events:auto; }
+  .nav-tint{
+    position:absolute; inset:0;
+    background: radial-gradient(circle at 50% 40%, rgba(80,140,255,0.25), rgba(5,7,8,0.05) 70%);
+    transition: background 0.6s ease;
+    z-index:0;
+  }
+  .nav-close{
+    position:relative; z-index:2;
+    align-self:flex-end;
+    margin:18px 18px 0 0;
+    width:36px; height:36px;
+    border-radius:50%;
+    border:1px solid var(--hairline);
+    background:rgba(255,255,255,0.05);
+    color:var(--text);
+    font-size:16px;
+    cursor:pointer;
+  }
+  .nav-name{
+    position:relative; z-index:2;
+    margin-top:16px;
+    font-family:'Orbitron', sans-serif;
+    font-size:16px; font-weight:700;
+    color:#fff;
+    text-align:center;
+    padding:0 30px;
+  }
+  .nav-pointer-wrap{
+    position:relative; z-index:2;
+    flex:1;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .nav-pointer{
+    position:relative;
+    width:140px; height:140px;
+    border-radius:50%;
+    border:2px solid rgba(var(--accent-rgb),0.5);
+    background: radial-gradient(circle, rgba(var(--accent-rgb),0.14), transparent 70%);
+    display:flex; align-items:center; justify-content:center;
+    box-shadow: 0 0 30px rgba(var(--accent-rgb),0.35);
+  }
+  /* The emoji stays put; only this orbit layer rotates, carrying the
+     arrow around the ring toward the target */
+  .nav-orbit{
+    position:absolute; inset:0;
+    transition: transform 0.25s ease-out;
+    will-change: transform;
+    pointer-events:none;
+  }
+  .nav-orbit-arrow{
+    position:absolute; top:-24px; left:50%;
+    width:0; height:0;
+    transform:translateX(-50%);
+    border-left:11px solid transparent;
+    border-right:11px solid transparent;
+    border-bottom:18px solid var(--accent);
+    filter: drop-shadow(0 0 8px rgba(var(--accent-rgb),0.9));
+  }
+  .nav-pointer-emoji{
+    font-size:56px;
+    color: var(--accent);
+    filter: drop-shadow(0 0 10px rgba(var(--accent-rgb),0.85));
+    display:inline-block;
+  }
+  .nav-pointer-emoji svg{ width:56px; height:56px; display:block; }
+  .nav-distance{
+    position:relative; z-index:2;
+    font-family:'Orbitron', sans-serif;
+    font-size:32px; font-weight:700;
+    color: var(--accent);
+    margin-bottom:6px;
+  }
+  .nav-hint{
+    position:relative; z-index:2;
+    font-size:12px; color:var(--muted);
+    margin-bottom:36px;
+  }
+  .nav-arrived{
+    position:absolute; z-index:3;
+    top:50%; left:50%;
+    transform:translate(-50%,-50%) scale(0.7);
+    font-family:'Orbitron', sans-serif;
+    font-size:26px; font-weight:700;
+    color:#fff;
+    background:rgba(0,0,0,0.6);
+    padding:20px 30px;
+    border-radius:20px;
+    border:2px solid var(--accent);
+    box-shadow: 0 0 30px rgba(var(--accent-rgb),0.6);
+    opacity:0;
+    pointer-events:none;
+    transition: all 0.35s cubic-bezier(.34,1.56,.64,1);
+  }
+  .nav-overlay.arrived .nav-arrived{
+    opacity:1;
+    transform:translate(-50%,-50%) scale(1);
+  }
+
+
+  /* theme color mapping */
+  .theme-food{ --accent: var(--neon-green); --accent-rgb: 0,255,102; }
+  .theme-culture{ --accent: var(--neon-purple); --accent-rgb: 153,51,255; }
+  .theme-cafe{ --accent: var(--neon-cyan); --accent-rgb: 0,229,255; }
+  .theme-convenience{ --accent: #ffb700; --accent-rgb: 255,183,0; }
+  .theme-restroom{ --accent: #00ffcc; --accent-rgb: 0,255,204; }
+  .theme-pharmacy{ --accent: #ff4d6d; --accent-rgb: 255,77,109; }
+
+  /* character-mode reskin — placed after category colors so it wins the
+     cascade whenever a fun mode is active; changes accent (which the
+     ripples/rings/buttons already read from), plus overall background mood */
+  .phone.mode-cat{
+    --accent:#ff9f5b; --accent-rgb:255,159,91;
+    --panel:#1c130d; --panel-2:#241a11; --bg-deep:#140d09;
+  }
+  .phone.mode-gyaru{
+    --accent:#ff6ec7; --accent-rgb:255,110,199;
+    --panel:#1c0f1a; --panel-2:#241522; --bg-deep:#140a12;
+  }
+  .phone.mode-ghost{
+    --accent:#5dffb0; --accent-rgb:93,255,176;
+    --panel:#0d1613; --panel-2:#131f1b; --bg-deep:#080f0d;
+  }
+
+  /* The radar backdrop (.map-bg) was hardcoded near-black, so mode
+     changes never showed behind the radar. Each character now gets
+     its own background mood. */
+  .phone.mode-cat .map-bg{
+    background: radial-gradient(circle at 50% 42%, #241408 0%, #0f0803 72%);
+  }
+  .phone.mode-ghost .map-bg{
+    background: radial-gradient(circle at 50% 42%, #072018 0%, #030d09 72%);
+  }
+  .phone.mode-gyaru .map-bg{
+    background: radial-gradient(circle at 50% 42%, #260a1d 0%, #10040b 72%);
+  }
+
+  /* ---------------- Mode sidebar (character selection) ---------------- */
+  .mode-sidebar{
+    position:absolute;
+    top:50%; right:0;
+    transform:translate(100%,-50%);
+    display:flex; flex-direction:column; gap:10px;
+    background: rgba(8,10,14,0.9);
+    border:1px solid var(--hairline);
+    border-right:none;
+    border-radius:18px 0 0 18px;
+    padding:14px 10px;
+    z-index:33;
+    transition: transform 0.3s cubic-bezier(.32,.72,0,1);
+  }
+  .mode-sidebar.open{ transform:translate(0,-50%); }
+  .mode-opt{
+    width:44px; height:44px;
+    border-radius:50%;
+    border:1px solid var(--hairline);
+    background:rgba(255,255,255,0.04);
+    color:var(--muted);
+    font-size:20px;
+    cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    transition: all 0.25s ease;
+  }
+  .mode-opt.active{
+    border-color: var(--accent);
+    box-shadow: 0 0 10px rgba(var(--accent-rgb),0.5);
+    background: rgba(var(--accent-rgb),0.14);
+  }
+  .mode-opt:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+
+  /* Emoji-style pings for character modes (cat paw / ribbon), replacing
+     the plain neon dot used in default mode */
+  .ping.emoji-ping{
+    background: radial-gradient(circle, rgba(var(--accent-rgb),0.4) 0%, rgba(var(--accent-rgb),0.18) 65%, transparent 100%);
+    border-radius:50%;
+    box-shadow: 0 0 10px 2px rgba(var(--accent-rgb), 0.35);
+    font-size:17px;
+    display:flex; align-items:center; justify-content:center;
+    filter: drop-shadow(0 0 5px rgba(var(--accent-rgb), 0.95));
+  }
+  .ping.emoji-ping.selected{
+    filter: drop-shadow(0 0 10px rgba(var(--accent-rgb), 1));
+    box-shadow: 0 0 16px 4px rgba(var(--accent-rgb), 0.6);
+    transform:scale(1.15);
+  }
+  /* Single-paw SVG ping (cat mode) — fill follows the theme accent */
+  .ping.paw-ping{ color: var(--accent); }
+  .ping.paw-ping svg{ width:16px; height:16px; display:block; }
+
+  @media (prefers-reduced-motion: reduce){
+    .sweep.scanning, .ripple.go, .my-marker::after, .ping, .scan-btn.scanning{ animation: none !important; }
+  }
+</style>
+</head>
+<body>
+
+  <div class="phone theme-food" id="phone">
+    <div class="statusbar">
+      <span id="clock">9:41</span>
+      <span>RDR</span>
+    </div>
+
+    <header class="tabbar" role="tablist" aria-label="카테고리 선택">
+      <button class="cat-pill-main" id="catMainBtn">
+        <span id="catMainIcon">🤤</span> <span id="catMainLabel">맛집</span> <span class="tab-chevron">▾</span>
+      </button>
+    </header>
+    <div class="cat-popovers">
+      <div class="cat-grid" id="catGrid"></div>
+      <div class="cat-dropdown" id="catDropdown"></div>
+    </div>
+    <div class="sys-status" id="sysStatus"></div>
+    <button class="debug-toggle" id="debugToggle">진단 정보 보기</button>
+    <pre class="debug-panel" id="debugPanel"></pre>
+
+    <main class="radar-wrap">
+      <div class="map-bg">
+        <div class="map-bg-inner" id="mapBgInner">
+          <div class="map-rotator" id="mapRotator">
+            <div id="kakaoMapReal"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="radar" id="radar">
+        <div class="radar-rotator" id="radarRotator">
+          <div class="zone-overlay" id="zoneOverlay"></div>
+
+          <div class="ring r3"></div>
+          <div class="ring r2"></div>
+          <div class="ring r1"></div>
+          <div class="crosshair horiz"></div>
+          <div class="crosshair vert"></div>
+
+          <div class="active-ring" id="activeRing"></div>
+
+          <div class="sweep" id="sweep"></div>
+
+          <div class="ripple" id="ripple1"></div>
+          <div class="ripple" id="ripple2"></div>
+          <div class="ripple" id="ripple3"></div>
+
+          <div class="pings" id="pings"></div>
+        </div>
+
+        <div class="my-marker" id="myMarker" title="탭해서 캐릭터 선택">
+          <span class="marker-emoji" id="markerEmoji"></span>
+          <span class="marker-sparkle s1">✨</span>
+          <span class="marker-sparkle s2">✨</span>
+        </div>
+      </div>
+
+      <div class="mode-sidebar" id="modeSidebar">
+        <button class="mode-opt active" data-mode="default" title="기본">⚪</button>
+        <button class="mode-opt" data-mode="cat" title="고양이">🐱</button>
+        <button class="mode-opt" data-mode="ghost" title="유령탐지기">👻</button>
+        <button class="mode-opt" data-mode="gyaru" title="갸루">💖</button>
+      </div>
+
+      <button class="icon-btn pos-tr" id="compassBtn" title="나침반 · 내 위치 갱신">🧭</button>
+      <button class="icon-btn pos-tr2 active" id="soundBtn" title="효과음 끄기">🔊</button>
+      <button class="icon-btn pos-tl" id="rangeBtn" title="탐색 반경 조절">🎯</button>
+      <button class="icon-btn pos-tl2" id="logBtn" title="오늘의 발견">📓</button>
+      <button class="icon-btn pos-tl3" id="installBtn" title="앱 설치">📲</button>
+
+      <div class="range-panel" id="rangePanel">
+        <div class="range-panel-title" id="rangePanelTitle">반경 300M</div>
+        <div class="h-slider-inline">
+          <span class="h-slider-label">300M</span>
+          <div class="h-slider-track" id="hSliderTrack">
+            <div class="h-slider-fill" id="hSliderFill"></div>
+            <div class="h-slider-value" id="hSliderValue">300M</div>
+            <div class="h-slider-thumb" id="hSliderThumb"></div>
+          </div>
+          <span class="h-slider-label">1KM</span>
+        </div>
+      </div>
+
+      <div class="found-toast" id="foundToast">-</div>
+    </main>
+
+    <div class="hint" id="hint">탭하여 주변 스캔</div>
+
+    <div class="scan-wrap" id="scanWrap">
+      <button class="scan-btn" id="scanBtn">SCAN</button>
+    </div>
+
+    <div class="vital-box" id="vitalBox" title="앱 상태">
+      <span class="vital-dot" id="vitalDot"></span>
+      <svg class="vital-wave" id="vitalWave" viewBox="0 0 200 40" preserveAspectRatio="none">
+        <path d="M0,20 L18,20 L24,6 L30,34 L36,20 L52,20 L58,10 L64,30 L70,20 L100,20
+                 L118,20 L124,6 L130,34 L136,20 L152,20 L158,10 L164,30 L170,20 L200,20"
+              fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+      </svg>
+    </div>
+
+    <div class="card-scrim" id="scrim"></div>
+    <section class="info-card" id="infoCard">
+      <div class="handle" id="handle"></div>
+      <h3 class="shop-name" id="shopName">-</h3>
+      <div class="shop-meta">
+        <span class="shop-tag" id="shopTag">-</span>
+        <span class="shop-dist" id="shopDist">-</span>
+      </div>
+      <button class="navigate-btn" id="navigateBtn">🧭 따라가기</button>
+      <div class="info-btn-row">
+        <button class="go-btn" id="goBtn">이동하기 →</button>
+        <button class="share-btn" id="shareBtn" title="공유 카드 만들기">📸 공유</button>
+      </div>
+    </section>
+
+    <div class="card-scrim" id="logScrim"></div>
+    <section class="info-card log-sheet" id="logSheet">
+      <div class="handle" id="logHandle"></div>
+      <h3 class="log-title" id="logTitle">오늘의 발견 (0)</h3>
+      <div class="log-grid" id="logGrid"></div>
+      <div class="log-empty" id="logEmpty">아직 오늘 발견한 곳이 없어요.<br>스캔하고 핑을 눌러보세요!</div>
+    </section>
+
+    <div class="nav-overlay" id="navOverlay">
+      <div class="nav-tint" id="navTint"></div>
+      <button class="nav-close" id="navCloseBtn">✕</button>
+      <div class="nav-name" id="navName">-</div>
+      <div class="nav-pointer-wrap">
+        <div class="nav-pointer" id="navPointer">
+          <div class="nav-orbit" id="navOrbit"><span class="nav-orbit-arrow"></span></div>
+          <span class="nav-pointer-emoji" id="navPointerEmoji">●</span>
+        </div>
+      </div>
+      <div class="nav-distance" id="navDistance">-</div>
+      <div class="nav-hint" id="navHint">화면을 든 채로 천천히 돌아보세요</div>
+      <div class="nav-arrived" id="navArrived">🎉 도착!</div>
+    </div>
+  </div>
+
+<!--
+  카카오 개발자 콘솔(https://developers.kakao.com)에서 발급받은
+  '자바스크립트 키'가 이미 아래에 입력되어 있어요.
+  다만 카카오 개발자 콘솔에 이 파일을 실행할 도메인(예: http://localhost:8000)을
+  등록해야 정상 동작합니다 (자세한 안내는 대화 마지막 설명 참고).
+-->
+<script type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=04c8d94a33c711753bcff147ecc5cb51&libraries=services"></script>
+<script>
+(function(){
+  'use strict';
+
+  // ============================================================
+  // ELEMENT REFERENCES
+  // ============================================================
+  const phone     = document.getElementById('phone');
+  const scanBtn   = document.getElementById('scanBtn');
+  const scanWrap  = document.getElementById('scanWrap');
+  const vitalBox  = document.getElementById('vitalBox');
+  const sweep     = document.getElementById('sweep');
+  const radar     = document.getElementById('radar');
+  const radarRotator = document.getElementById('radarRotator');
+  const myMarker = document.getElementById('myMarker');
+  const markerEmoji = document.getElementById('markerEmoji');
+  const mapBgInner = document.getElementById('mapBgInner');
+  const zoneOverlay  = document.getElementById('zoneOverlay');
+  const activeRing   = document.getElementById('activeRing');
+  const pingsEl   = document.getElementById('pings');
+  const hint      = document.getElementById('hint');
+  const foundToast= document.getElementById('foundToast');
+  const infoCard  = document.getElementById('infoCard');
+  const scrim     = document.getElementById('scrim');
+  const handle    = document.getElementById('handle');
+  const shopName  = document.getElementById('shopName');
+  const shopTag   = document.getElementById('shopTag');
+  const shopDist  = document.getElementById('shopDist');
+  const goBtn     = document.getElementById('goBtn');
+  const compassBtn= document.getElementById('compassBtn');
+
+  const rangePanel = document.getElementById('rangePanel');
+  const rangeBtn = document.getElementById('rangeBtn');
+  const rangePanelTitle = document.getElementById('rangePanelTitle');
+  const soundBtn = document.getElementById('soundBtn');
+  const sliderTrack = document.getElementById('hSliderTrack');
+  const sliderFill   = document.getElementById('hSliderFill');
+  const sliderThumb  = document.getElementById('hSliderThumb');
+  const sliderValue  = document.getElementById('hSliderValue');
+  const ripples = [document.getElementById('ripple1'), document.getElementById('ripple2'), document.getElementById('ripple3')];
+
+  const sysStatus   = document.getElementById('sysStatus');
+  const debugToggle = document.getElementById('debugToggle');
+  const debugPanel  = document.getElementById('debugPanel');
+
+  // ============================================================
+  // CONFIG
+  // ============================================================
+  // Real Kakao Local category codes. There is no official "의류/패션"
+  // category in Kakao's category_group_code list, so that tab is
+  // replaced with 문화시설(CT1).
+  const CATEGORY = {
+    food:        { cls: 'theme-food',        code: 'FD6', label: '맛집',   icon:'🤤' },
+    attraction:  { cls: 'theme-culture',     code: 'AT4', label: '명소',   icon:'📷' },
+    cafe:        { cls: 'theme-cafe',         code: 'CE7', label: '카페',   icon:'🧋' },
+    convenience: { cls: 'theme-convenience', code: 'CS2', label: '편의점', icon:'🍙' },
+    restroom:    { cls: 'theme-restroom',    code: null,  label: '화장실', icon:'🚽', keyword: '공중화장실' },
+    pharmacy:    { cls: 'theme-pharmacy',    code: 'PM9', label: '약국',   icon:'💊' },
+  };
+  const CAT_HEX = {
+    'theme-food': '#00ff66', 'theme-culture': '#9933ff', 'theme-cafe': '#00e5ff',
+    'theme-convenience': '#ffb700', 'theme-restroom': '#00ffcc', 'theme-pharmacy': '#ff4d6d',
+  };
+
+  // ============================================================
+  // MARKER MODES — tap the "my location" marker to open a sidebar
+  // and pick a look: plain neon dot, cat, or sparkly 갸루 mode.
+  // Each mode reskins accent color (and therefore ripples/rings/
+  // buttons, which already read var(--accent)), the ping style, and
+  // the sound effects.
+  // ============================================================
+  const MARKER_EMOJI = { default: '', cat: '🐱', ghost: '👻', gyaru: '💖' };
+  const PING_EMOJI   = { default: '', cat: '🐾', ghost: '🎃', gyaru: '🎀' };
+  // Single cat paw as inline SVG (no single-paw emoji exists in Unicode).
+  // fill="currentColor" so it follows var(--accent) → auto-matches the theme.
+  const PAW_SVG = '<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" fill="currentColor" aria-hidden="true"><ellipse cx="32" cy="42.5" rx="14.5" ry="11"/><ellipse cx="13.5" cy="28.5" rx="6.3" ry="7.4" transform="rotate(-20 13.5 28.5)"/><ellipse cx="25" cy="18.5" rx="6.6" ry="8"/><ellipse cx="39" cy="18.5" rx="6.6" ry="8"/><ellipse cx="50.5" cy="28.5" rx="6.3" ry="7.4" transform="rotate(20 50.5 28.5)"/></svg>';
+  let currentMode = 'default';
+
+  const modeSidebar = document.getElementById('modeSidebar');
+  const modeOpts = document.querySelectorAll('.mode-opt');
+
+  function applyMode(mode, opts){
+    opts = opts || {};
+    currentMode = mode;
+    markerEmoji.textContent = MARKER_EMOJI[mode];
+    myMarker.classList.toggle('has-emoji', !!MARKER_EMOJI[mode]);
+    myMarker.classList.toggle('gyaru-mode', mode === 'gyaru');
+    phone.classList.remove('mode-cat', 'mode-gyaru', 'mode-ghost');
+    if(mode === 'cat') phone.classList.add('mode-cat');
+    if(mode === 'gyaru') phone.classList.add('mode-gyaru');
+    if(mode === 'ghost') phone.classList.add('mode-ghost');
+    modeOpts.forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+    try { localStorage.setItem('rdr_marker_mode', mode); } catch(e){}
+    if(!opts.silent) playModeSelectSound(mode);
+  }
+
+  function toggleModeSidebar(){
+    modeSidebar.classList.toggle('open');
+  }
+  myMarker.addEventListener('click', toggleModeSidebar);
+  modeOpts.forEach(btn => {
+    btn.addEventListener('click', () => {
+      applyMode(btn.dataset.mode);
+      modeSidebar.classList.remove('open');
+    });
+  });
+  document.addEventListener('click', (e) => {
+    if(!modeSidebar.classList.contains('open')) return;
+    if(modeSidebar.contains(e.target) || myMarker.contains(e.target)) return;
+    modeSidebar.classList.remove('open');
+  });
+
+  (function restoreMarkerMode(){
+    let saved = 'default';
+    try { saved = localStorage.getItem('rdr_marker_mode') || 'default'; } catch(e){}
+    applyMode(saved, { silent:true });
+  })();
+
+  let currentShopData = null;
+
+  const MIN_M = 300, MAX_M = 1000;
+  const MAX_RADIUS_PCT = 44;   // radar radius as % of container width, at MAX_M
+  const ZOOM_AT_MIN = 1.28;
+  const ZOOM_AT_MAX = 1.0;
+
+  // Fallback center if geolocation is denied/unavailable (성수동 기준)
+  const DEFAULT_LAT = 37.5445, DEFAULT_LNG = 127.0559;
+
+  // ============================================================
+  // STATE
+  // ============================================================
+  let userLat = DEFAULT_LAT, userLng = DEFAULT_LNG;
+  let locationIsReal = false;
+  // (kakao.maps.services.Places is no longer used for data — see REST API section below)
+
+  let currentCat = 'food';
+  let currentR = MIN_M;
+  let scanning = false;
+  let selectedPing = null;
+  let sheetOpen = false;
+  let allPings = [];
+  let hasScannedOnce = false;
+  let debugVisible = false;
+
+  // ============================================================
+  // STATUS LINE (SDK state + location state shown together, never overwrite each other)
+  // ============================================================
+  let sdkMsg = '', locMsg = '';
+  let statusOverrideTimer = null;
+
+  function renderBaseStatus(){
+    const combined = [sdkMsg, locMsg].filter(Boolean).join(' · ');
+    sysStatus.textContent = combined;
+    const hasError = /실패|거부|지원하지|오차가 커요/.test(combined);
+    sysStatus.classList.remove('error','ok');
+    if(combined) sysStatus.classList.add(hasError ? 'error' : 'ok');
+  }
+  function setSdkStatus(text){ sdkMsg = text; renderBaseStatus(); }
+  function setLocStatus(text){ locMsg = text; renderBaseStatus(); }
+
+  // Transient message (compass feedback etc.) — auto-reverts to base status
+  function setStatus(text, kind){
+    clearTimeout(statusOverrideTimer);
+    sysStatus.textContent = text || '';
+    sysStatus.classList.remove('error','ok');
+    if(kind) sysStatus.classList.add(kind);
+    statusOverrideTimer = setTimeout(renderBaseStatus, 2600);
+  }
+
+  // ============================================================
+  // DEBUG PANEL — shows exactly what the last scan attempt did,
+  // in plain text, directly on screen (no dev tools needed).
+  // ============================================================
+  function debugLog(lines){
+    debugPanel.textContent = lines.join('\n');
+  }
+  debugToggle.addEventListener('click', () => {
+    debugVisible = !debugVisible;
+    debugPanel.classList.toggle('show', debugVisible);
+    debugToggle.classList.toggle('active', debugVisible);
+    debugToggle.textContent = debugVisible ? '진단 정보 숨기기' : '진단 정보 보기';
+  });
+
+  // Catch anything that slips past our own try/catch blocks and show it
+  // on screen — a silent crash should never look like "nothing happened".
+  window.addEventListener('error', (e) => {
+    const prev = debugPanel.textContent;
+    debugPanel.textContent = `[전역 에러] ${e.message} (${e.filename ? e.filename.split('/').pop() : ''}:${e.lineno})\n\n` + prev;
+    debugPanel.classList.add('show');
+    debugToggle.classList.add('active');
+    debugToggle.textContent = '진단 정보 숨기기';
+    debugVisible = true;
+  });
+
+  // ============================================================
+  // CLOCK
+  // ============================================================
+  function clockTick(){
+    const el = document.getElementById('clock');
+    const d = new Date();
+    el.textContent = (d.getHours()<10?'0':'')+d.getHours()+':'+(d.getMinutes()<10?'0':'')+d.getMinutes();
+  }
+  clockTick();
+  setInterval(clockTick, 15000);
+
+  // ============================================================
+  // GEOLOCATION — always attempted, independent of the Kakao SDK
+  // ============================================================
+  function refreshLocation(){
+    if (!navigator.geolocation){
+      setLocStatus('이 브라우저는 위치 확인을 지원하지 않아요');
+      return;
+    }
+    setLocStatus('위치 확인 중...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        userLat = pos.coords.latitude;
+        userLng = pos.coords.longitude;
+        locationIsReal = true;
+        const acc = Math.round(pos.coords.accuracy);
+        const accWarning = acc > 500 ? ' ⚠ 오차가 커요(PC는 GPS가 없어 부정확할 수 있음)' : '';
+        setLocStatus(`내 위치: ${userLat.toFixed(4)}, ${userLng.toFixed(4)} (오차 ~${acc}m)${accWarning}`);
+        if(visualMap){
+          visualMap.setCenter(new kakao.maps.LatLng(userLat, userLng));
+        }
+      },
+      (err) => {
+        locationIsReal = false;
+        setLocStatus(`위치 확인 실패(${err.message || err.code}) · 기본 위치(성수동) 사용 중`);
+      },
+      { enableHighAccuracy:true, timeout:8000, maximumAge:0 }
+    );
+  }
+
+  // ============================================================
+  // VISUAL BACKGROUND MAP (JS SDK) — purely decorative, low-opacity.
+  // Data fetching below no longer depends on this at all.
+  // ============================================================
+  let visualMap = null;
+
+  function initVisualMap(){
+    if (typeof kakao === 'undefined' || !kakao.maps){
+      // The background map is purely decorative — real search data comes
+      // from the REST API independently, so this isn't shown as an alarming
+      // error in the main status line. Logged quietly for troubleshooting.
+      console.log('[RDR] 배경 지도(장식용) 비활성화: 카카오 지도 SDK 로드 실패. 핵심 기능(검색/스캔)에는 영향 없음.');
+      return;
+    }
+    try {
+      const mapDiv = document.getElementById('kakaoMapReal');
+      visualMap = new kakao.maps.Map(mapDiv, {
+        center: new kakao.maps.LatLng(userLat, userLng),
+        level: 4,
+        draggable: false,
+        zoomable: false,
+        disableDoubleClick: true,
+        disableDoubleClickZoom: true,
+      });
+    } catch(e){
+      console.log('[RDR] 배경 지도 초기화 오류(장식용, 핵심 기능 영향 없음):', e.message);
+    }
+  }
+
+  function initKakao(){
+    refreshLocation(); // independent of the map SDK — always try
+    initVisualMap();
+  }
+  window.addEventListener('load', initKakao);
+
+  // Re-fix position whenever the app comes back to the foreground —
+  // installed PWAs are often resumed (not relaunched) after moving to
+  // a completely different city, which left userLat/userLng stale.
+  document.addEventListener('visibilitychange', () => {
+    if(!document.hidden) refreshLocation();
+  });
+
+  // ============================================================
+  // DISTANCE / BEARING — computed ourselves, never depend on
+  // Kakao's own `distance` field (it can come back empty in some
+  // response shapes, and silently dropping results because of that
+  // was the bug that made everything look "empty").
+  // ============================================================
+  function haversineMeters(lat1, lon1, lat2, lon2){
+    const R = 6371000;
+    const toRad = d => d * Math.PI/180;
+    const dLat = toRad(lat2-lat1), dLon = toRad(lon2-lon1);
+    const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  }
+
+  function bearingToScreenAngle(lat1, lon1, lat2, lon2){
+    const toRad = d => d * Math.PI/180, toDeg = r => r * 180/Math.PI;
+    const φ1 = toRad(lat1), φ2 = toRad(lat2), Δλ = toRad(lon2 - lon1);
+    const y = Math.sin(Δλ) * Math.cos(φ2);
+    const x = Math.cos(φ1)*Math.sin(φ2) - Math.sin(φ1)*Math.cos(φ2)*Math.cos(Δλ);
+    const bearing = (toDeg(Math.atan2(y, x)) + 360) % 360;
+    return (bearing - 90 + 360) % 360; // 0°(North) renders at screen "up"
+  }
+
+  function rawBearing(lat1, lon1, lat2, lon2){
+    const toRad = d => d * Math.PI/180, toDeg = r => r * 180/Math.PI;
+    const φ1 = toRad(lat1), φ2 = toRad(lat2), Δλ = toRad(lon2 - lon1);
+    const y = Math.sin(Δλ) * Math.cos(φ2);
+    const x = Math.cos(φ1)*Math.sin(φ2) - Math.sin(φ1)*Math.cos(φ2)*Math.cos(Δλ);
+    return (toDeg(Math.atan2(y, x)) + 360) % 360; // 0=North, clockwise
+  }
+
+  // ============================================================
+  // SHEET (shop info bottom card)
+  // ============================================================
+  function updateHintVisibility(){
+    hint.style.opacity = (sheetOpen || scanning || pingsEl.children.length > 0) ? '0' : '1';
+  }
+
+  function openSheet(){
+    closeRangePanel();
+    closeLogSheet();
+    infoCard.classList.add('open');
+    scrim.classList.add('show');
+    sheetOpen = true;
+    scanWrap.classList.add('faded');
+    vitalBox.classList.add('faded');
+    updateHintVisibility();
+  }
+  function closeSheet(){
+    infoCard.classList.remove('open');
+    scrim.classList.remove('show');
+    sheetOpen = false;
+    scanWrap.classList.remove('faded');
+    vitalBox.classList.remove('faded');
+    if(selectedPing){ selectedPing.classList.remove('selected'); selectedPing = null; }
+    updateHintVisibility();
+  }
+
+  // ============================================================
+  // TODAY'S DISCOVERY LOG — a simple local grid of places you've
+  // actually opened today (Setlog-style "collect the day" feel),
+  // stored per-device in localStorage. No account/server needed.
+  // ============================================================
+  function todayKey(){
+    const d = new Date();
+    return `rdr_log_${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`;
+  }
+  function getTodayLog(){
+    try { return JSON.parse(localStorage.getItem(todayKey()) || '[]'); }
+    catch(e){ return []; }
+  }
+  function logDiscovery(entry){
+    try {
+      const log = getTodayLog();
+      log.unshift({ ...entry, time: Date.now() });
+      localStorage.setItem(todayKey(), JSON.stringify(log.slice(0, 60)));
+    } catch(e){ /* storage unavailable — just skip logging, app still works */ }
+  }
+
+  const logBtn = document.getElementById('logBtn');
+  const logSheet = document.getElementById('logSheet');
+  const logScrim = document.getElementById('logScrim');
+  const logHandle = document.getElementById('logHandle');
+  const logTitle = document.getElementById('logTitle');
+  const logGrid = document.getElementById('logGrid');
+  const logEmpty = document.getElementById('logEmpty');
+
+  function renderLogGrid(){
+    const log = getTodayLog();
+    logTitle.textContent = `오늘의 발견 (${log.length})`;
+    logGrid.innerHTML = '';
+    if(log.length === 0){
+      logGrid.classList.add('hidden');
+      logEmpty.classList.add('show');
+      return;
+    }
+    logGrid.classList.remove('hidden');
+    logEmpty.classList.remove('show');
+    log.forEach((item) => {
+      const card = document.createElement('div');
+      card.className = 'log-card';
+      card.style.setProperty('--card-accent', item.accent || '#00ff66');
+      card.innerHTML = `
+        <div class="lc-name">${item.name}</div>
+        <div class="lc-tag">${item.tag}</div>
+        <div class="lc-dist">${item.dist}</div>
+      `;
+      logGrid.appendChild(card);
+    });
+  }
+
+  function openLogSheet(){
+    closeSheet();
+    closeRangePanel();
+    renderLogGrid();
+    logSheet.classList.add('open');
+    logScrim.classList.add('show');
+    scanWrap.classList.add('faded');
+    vitalBox.classList.add('faded');
+  }
+  function closeLogSheet(){
+    logSheet.classList.remove('open');
+    logScrim.classList.remove('show');
+    if(!sheetOpen){ scanWrap.classList.remove('faded'); vitalBox.classList.remove('faded'); }
+  }
+  logBtn.addEventListener('click', () => {
+    if(logSheet.classList.contains('open')) closeLogSheet(); else openLogSheet();
+  });
+  logHandle.addEventListener('click', closeLogSheet);
+  logScrim.addEventListener('click', closeLogSheet);
+
+  // ============================================================
+  // SHARE CARD — draws a shareable neon card for the selected place
+  // onto a canvas, then uses the native share sheet (mobile) or a
+  // plain download (desktop) — no server, no image hosting needed.
+  // ============================================================
+  function buildShareCanvas(data){
+    const canvas = document.createElement('canvas');
+    canvas.width = 1080; canvas.height = 1350;
+    const ctx = canvas.getContext('2d');
+
+    // background
+    const bg = ctx.createRadialGradient(540, 500, 100, 540, 500, 900);
+    bg.addColorStop(0, '#101319');
+    bg.addColorStop(1, '#050708');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // decorative radar rings
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 2;
+    [180, 260, 340].forEach(r => {
+      ctx.beginPath();
+      ctx.arc(540, 480, r, 0, Math.PI*2);
+      ctx.stroke();
+    });
+
+    // accent glow dot at center
+    ctx.beginPath();
+    ctx.fillStyle = data.accent;
+    ctx.shadowColor = data.accent;
+    ctx.shadowBlur = 40;
+    ctx.arc(540, 480, 14, 0, Math.PI*2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // brand mark
+    ctx.fillStyle = data.accent;
+    ctx.font = '700 28px Orbitron, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('R D R', 540, 130);
+
+    // place name
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 56px Rubik, sans-serif';
+    wrapCanvasText(ctx, data.name, 540, 800, 900, 64);
+
+    // tag pill
+    ctx.font = '600 30px Rubik, sans-serif';
+    ctx.fillStyle = data.accent;
+    ctx.fillText(data.tag, 540, 900);
+
+    // distance
+    ctx.fillStyle = '#9aa3b2';
+    ctx.font = '500 28px Rubik, sans-serif';
+    ctx.fillText(data.dist, 540, 950);
+
+    // footer
+    ctx.fillStyle = '#5b6472';
+    ctx.font = '500 22px Rubik, sans-serif';
+    ctx.fillText('내 주변 로컬 스캐너 · RDR', 540, 1280);
+
+    return canvas;
+  }
+
+  function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight){
+    const words = text.split(' ');
+    let line = '';
+    const lines = [];
+    words.forEach(word => {
+      const test = line ? line + ' ' + word : word;
+      if(ctx.measureText(test).width > maxWidth && line){
+        lines.push(line);
+        line = word;
+      } else {
+        line = test;
+      }
+    });
+    if(line) lines.push(line);
+    const startY = y - (lines.length - 1) * lineHeight / 2;
+    lines.forEach((l, i) => ctx.fillText(l, x, startY + i * lineHeight));
+  }
+
+  const shareBtn = document.getElementById('shareBtn');
+  shareBtn.addEventListener('click', async () => {
+    if(!currentShopData) return;
+    const original = shareBtn.textContent;
+    shareBtn.textContent = '만드는 중...';
+    try {
+      const canvas = buildShareCanvas(currentShopData);
+      const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+      const file = new File([blob], `RDR_${currentShopData.name}.png`, { type: 'image/png' });
+
+      if(navigator.share && navigator.canShare && navigator.canShare({ files: [file] })){
+        await navigator.share({
+          files: [file],
+          title: currentShopData.name,
+          text: `RDR에서 발견: ${currentShopData.name}`,
+        });
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `RDR_${currentShopData.name}.png`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      }
+    } catch(e){
+      // user cancelled share sheet, or canvas/share unsupported — no need to alarm them
+    } finally {
+      shareBtn.textContent = original;
+    }
+  });
+
+  // ============================================================
+  // 따라가기 (COMPASS NAVIGATION) — full-screen live-updating pointer
+  // toward the selected ping. Rotates a mode-skinned pointer using
+  // continuous GPS (watchPosition) + continuous compass heading,
+  // combined into a relative bearing (target bearing − my heading).
+  // Also tints the background from cool (far) to warm (close), as a
+  // lightweight nod to the "getting warmer" idea. GPS/orientation
+  // tracking always stops when the overlay closes (battery hygiene).
+  // ============================================================
+  const navigateBtn = document.getElementById('navigateBtn');
+  const navOverlay = document.getElementById('navOverlay');
+  const navTint = document.getElementById('navTint');
+  const navCloseBtn = document.getElementById('navCloseBtn');
+  const navName = document.getElementById('navName');
+  const navPointer = document.getElementById('navPointer');
+  const navOrbit = document.getElementById('navOrbit');
+  const navPointerEmoji = document.getElementById('navPointerEmoji');
+  const navDistance = document.getElementById('navDistance');
+  const navHint = document.getElementById('navHint');
+
+  // Direction is now shown by the orbiting arrow, so the center symbol
+  // is just a character badge (default = neon dot, cat = single paw SVG)
+  const NAV_POINTER_EMOJI = { default: '●', cat: '🐾', ghost: '👻', gyaru: '🎀' };
+  const ARRIVE_THRESHOLD_M = 15;
+
+  let navWatchId = null;
+  let navHeadingHandler = null;
+  let navHeadingEventName = null;
+  let navTargetLat = null, navTargetLng = null;
+  let navUserLat = null, navUserLng = null;
+  let navHeading = 0;
+  let navHasHeading = false;
+  let navArrivedShown = false;
+  let navRotationCum = 0; // continuous arrow angle (never wraps)
+
+  function navUpdate(){
+    if(navUserLat === null) return; // no GPS fix yet
+    const dist = Math.round(haversineMeters(navUserLat, navUserLng, navTargetLat, navTargetLng));
+    navDistance.textContent = dist >= 1000 ? (dist/1000).toFixed(2) + 'km' : dist + 'm';
+
+    if(navHasHeading){
+      const target = rawBearing(navUserLat, navUserLng, navTargetLat, navTargetLng);
+      const relative = ((target - navHeading) + 360) % 360;
+      // Accumulate rotation via shortest-path delta. Setting absolute
+      // 0–360 values made the arrow whip a full circle whenever the
+      // bearing crossed north (359°↔1°) — exactly when you're facing
+      // the target. A small deadband also filters compass jitter.
+      const current = ((navRotationCum % 360) + 360) % 360;
+      let delta = ((relative - current + 540) % 360) - 180;
+      if (Math.abs(delta) < 2.5) delta = 0;
+      navRotationCum += delta;
+      navOrbit.style.transform = `rotate(${navRotationCum.toFixed(1)}deg)`;
+      navHint.style.opacity = '0';
+    } else {
+      navHint.style.opacity = '1';
+    }
+
+    // color temperature: cool blue when far (near currentR), warm red when close
+    const ratio = Math.max(0, Math.min(1, 1 - dist / Math.max(currentR, 50)));
+    const r = Math.round(80 + ratio * 175);
+    const g = Math.round(140 - ratio * 110);
+    const b = Math.round(255 - ratio * 235);
+    navTint.style.background = `radial-gradient(circle at 50% 40%, rgba(${r},${g},${b},0.32), rgba(5,7,8,0.05) 70%)`;
+
+    if(dist <= ARRIVE_THRESHOLD_M && !navArrivedShown){
+      navArrivedShown = true;
+      navOverlay.classList.add('arrived');
+      playArriveSound();
+    } else if(dist > ARRIVE_THRESHOLD_M && navArrivedShown){
+      navArrivedShown = false;
+      navOverlay.classList.remove('arrived');
+    }
+  }
+
+  function navHandleOrientation(event){
+    let heading;
+    if (typeof event.webkitCompassHeading === 'number') heading = event.webkitCompassHeading;
+    else if (event.alpha !== null) heading = (360 - event.alpha) % 360;
+    else return;
+    navHeading = heading;
+    navHasHeading = true;
+    navUpdate();
+  }
+
+  function startNavigation(lat, lng, name){
+    navTargetLat = Number(lat);
+    navTargetLng = Number(lng);
+    navName.textContent = name;
+    if(currentMode === 'cat'){
+      navPointerEmoji.innerHTML = PAW_SVG; // single SVG paw, theme-colored
+    } else {
+      navPointerEmoji.textContent = NAV_POINTER_EMOJI[currentMode] || '●';
+    }
+    navOrbit.style.transform = 'rotate(0deg)';
+    navRotationCum = 0;
+    navArrivedShown = false;
+    navHasHeading = false;
+    navOverlay.classList.remove('arrived');
+    navOverlay.classList.add('open');
+    navHint.style.opacity = '1';
+    navDistance.textContent = '위치 확인 중...';
+
+    if(navigator.geolocation){
+      navWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          navUserLat = pos.coords.latitude;
+          navUserLng = pos.coords.longitude;
+          navUpdate();
+        },
+        () => { navDistance.textContent = '위치 확인 실패'; },
+        { enableHighAccuracy:true, maximumAge:1000 }
+      );
+    }
+
+    function attachHeading(){
+      navHeadingEventName = ('ondeviceorientationabsolute' in window) ? 'deviceorientationabsolute' : 'deviceorientation';
+      window.addEventListener(navHeadingEventName, navHandleOrientation);
+      navHeadingHandler = navHandleOrientation;
+    }
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
+      DeviceOrientationEvent.requestPermission().then((state) => {
+        if(state === 'granted') attachHeading();
+      }).catch(() => {});
+    } else if ('DeviceOrientationEvent' in window){
+      attachHeading();
+    }
+  }
+
+  function stopNavigation(){
+    navOverlay.classList.remove('open');
+    navOverlay.classList.remove('arrived');
+    if(navWatchId !== null){ navigator.geolocation.clearWatch(navWatchId); navWatchId = null; }
+    if(navHeadingHandler){ window.removeEventListener(navHeadingEventName, navHeadingHandler); navHeadingHandler = null; }
+    navUserLat = null; navUserLng = null; navHasHeading = false;
+  }
+
+  navigateBtn.addEventListener('click', () => {
+    if(!selectedPing) return;
+    startNavigation(selectedPing.dataset.lat, selectedPing.dataset.lng, selectedPing.dataset.name);
+  });
+  navCloseBtn.addEventListener('click', stopNavigation);
+
+  function playArriveSound(){
+    if(!soundEnabled) return;
+    const ctx = ensureAudioCtx();
+    if(!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      tone(ctx, 880, now, 0.15, 'sine', 0.18);
+      tone(ctx, 1108, now + 0.1, 0.15, 'sine', 0.18);
+      tone(ctx, 1318, now + 0.2, 0.25, 'sine', 0.2);
+    } catch(e){}
+  }
+
+  function clearPings(){
+    pingsEl.innerHTML = '';
+    allPings = [];
+    placedScreenPositions = [];
+  }
+
+  // ============================================================
+  // MAIN CATEGORY PICKER (grid, since 6 categories no longer fit as tabs)
+  // + SUBCATEGORY DROPDOWN (kept for food/attraction/cafe — Kakao's
+  // category codes don't support cuisine-level detail, so subcategories
+  // use keyword search instead of the plain category code).
+  // ============================================================
+  const CAT_LIST = ['food','attraction','cafe','convenience','restroom','pharmacy'];
+
+  const SUBCATS = {
+    food: [
+      { key:'all',     label:'전체',   query:null },
+      { key:'korean',  label:'한식',   query:'한식' },
+      { key:'japanese',label:'일식',   query:'일식' },
+      { key:'chinese', label:'중식',   query:'중식' },
+      { key:'western', label:'양식',   query:'양식' },
+    ],
+    attraction: [
+      { key:'all',     label:'전체',   query:null },
+      { key:'culture', label:'전시',   query:'전시관' },
+      { key:'park',    label:'공원',   query:'공원' },
+      { key:'view',    label:'야경',   query:'야경명소' },
+    ],
+    cafe: [
+      { key:'all',     label:'전체',   query:null },
+      { key:'dessert', label:'디저트', query:'디저트카페' },
+      { key:'brunch',  label:'브런치', query:'브런치카페' },
+      { key:'rooftop', label:'루프탑', query:'루프탑카페' },
+    ],
+  };
+  let currentSubcat = { food:'all', attraction:'all', cafe:'all' };
+
+  const catMainBtn = document.getElementById('catMainBtn');
+  const catMainIcon = document.getElementById('catMainIcon');
+  const catMainLabel = document.getElementById('catMainLabel');
+  const catGrid = document.getElementById('catGrid');
+  const catDropdown = document.getElementById('catDropdown');
+
+  function renderCatGrid(){
+    catGrid.innerHTML = '';
+    CAT_LIST.forEach(key => {
+      const c = CATEGORY[key];
+      const item = document.createElement('button');
+      item.className = 'cat-grid-item' + (key === currentCat ? ' active' : '');
+      item.style.setProperty('--item-accent', CAT_HEX[c.cls]);
+      item.innerHTML = `<span class="cgi-icon">${c.icon}</span><span>${c.label}</span>`;
+      item.addEventListener('click', () => selectCategory(key));
+      catGrid.appendChild(item);
+    });
+  }
+  function openCatGrid(){
+    renderCatGrid();
+    catGrid.classList.add('open');
+    catMainBtn.classList.add('grid-open');
+  }
+  function closeCatGrid(){
+    catGrid.classList.remove('open');
+    catMainBtn.classList.remove('grid-open');
+  }
+  catMainBtn.addEventListener('click', () => {
+    if(scanning) return;
+    if(catGrid.classList.contains('open')) closeCatGrid(); else openCatGrid();
+  });
+
+  function renderCatDropdown(cat){
+    catDropdown.innerHTML = '';
+    SUBCATS[cat].forEach(sc => {
+      const pill = document.createElement('button');
+      pill.className = 'cat-pill' + (currentSubcat[cat] === sc.key ? ' active' : '');
+      pill.textContent = sc.label;
+      pill.addEventListener('click', () => {
+        currentSubcat[cat] = sc.key;
+        renderCatDropdown(cat);
+        closeSheet();
+        clearPings();
+        hint.textContent = '탭하여 주변 스캔';
+        updateHintVisibility();
+        foundToast.classList.remove('show');
+      });
+      catDropdown.appendChild(pill);
+    });
+  }
+  function openCatDropdown(cat){
+    renderCatDropdown(cat);
+    catDropdown.classList.add('open');
+  }
+  function closeCatDropdown(){
+    catDropdown.classList.remove('open');
+  }
+
+  function selectCategory(key){
+    currentCat = key;
+    const c = CATEGORY[key];
+    catMainIcon.textContent = c.icon;
+    catMainLabel.textContent = c.label;
+    closeCatGrid();
+
+    phone.classList.remove('theme-food','theme-culture','theme-cafe','theme-convenience','theme-restroom','theme-pharmacy');
+    phone.classList.add(c.cls);
+
+    if(SUBCATS[key]) openCatDropdown(key); else closeCatDropdown();
+
+    closeSheet();
+    clearPings();
+    hint.textContent = '탭하여 주변 스캔';
+    updateHintVisibility();
+    foundToast.classList.remove('show');
+  }
+
+  document.addEventListener('click', (e) => {
+    if(!catGrid.classList.contains('open')) return;
+    if(catGrid.contains(e.target) || e.target.closest('#catMainBtn')) return;
+    closeCatGrid();
+  });
+
+  // ============================================================
+  // RADIUS SLIDER (horizontal, hidden in bottom drawer)
+  // ============================================================
+  function diameterPctFromMeters(m){ return m * (88/1000); }
+  function fracFromMeters(m){ return (m - MIN_M) / (MAX_M - MIN_M); }
+
+  function applyRadius(meters, opts){
+    opts = opts || {};
+    currentR = Math.max(MIN_M, Math.min(MAX_M, meters));
+    const frac = fracFromMeters(currentR);
+    const diaPct = diameterPctFromMeters(currentR);
+    const zoom = ZOOM_AT_MIN - frac * (ZOOM_AT_MIN - ZOOM_AT_MAX);
+
+    sliderFill.style.width = (frac*100) + '%';
+    sliderThumb.style.left = (frac*100) + '%';
+    const roundedM = Math.round(currentR/10)*10;
+    const label = roundedM >= 1000 ? '1KM' : roundedM + 'M';
+    sliderValue.textContent = label;
+    sliderValue.style.left = (frac*100) + '%';
+    rangePanelTitle.textContent = '반경 ' + label;
+
+    radar.style.transform = `scale(${zoom.toFixed(3)})`;
+    mapBgInner.style.transform = `scale(${zoom.toFixed(3)})`;
+    activeRing.style.width = diaPct + '%';
+    activeRing.style.height = diaPct + '%';
+    zoneOverlay.style.width = diaPct + '%';
+    zoneOverlay.style.height = diaPct + '%';
+    sweep.style.width = diaPct + '%';
+    sweep.style.height = diaPct + '%';
+
+    // changing the radius invalidates the previous scan's results —
+    // clear pings so nothing appears before the next SCAN
+    if(!opts.silent){
+      clearPings();
+      updateHintVisibility();
+    }
+  }
+
+  function beginSliderInteraction(){
+    radar.classList.add('no-transition');
+    mapBgInner.classList.add('no-transition');
+    activeRing.classList.add('no-transition');
+    zoneOverlay.classList.add('no-transition');
+    sliderTrack.classList.add('no-transition');
+  }
+  function endSliderInteraction(){
+    radar.classList.remove('no-transition');
+    mapBgInner.classList.remove('no-transition');
+    activeRing.classList.remove('no-transition');
+    zoneOverlay.classList.remove('no-transition');
+    sliderTrack.classList.remove('no-transition');
+  }
+  function metersFromClientX(clientX){
+    const rect = sliderTrack.getBoundingClientRect();
+    const x = Math.max(rect.left, Math.min(rect.right, clientX));
+    const frac = (x - rect.left) / rect.width;
+    return MIN_M + frac * (MAX_M - MIN_M);
+  }
+
+  let slidingPointerId = null;
+  sliderTrack.addEventListener('pointerdown', (e) => {
+    slidingPointerId = e.pointerId;
+    sliderTrack.setPointerCapture(e.pointerId);
+    beginSliderInteraction();
+    applyRadius(metersFromClientX(e.clientX));
+  });
+  sliderTrack.addEventListener('pointermove', (e) => {
+    if(slidingPointerId === null) return;
+    applyRadius(metersFromClientX(e.clientX));
+  });
+  function endSlide(){
+    if(slidingPointerId === null) return;
+    slidingPointerId = null;
+    endSliderInteraction();
+  }
+  sliderTrack.addEventListener('pointerup', endSlide);
+  sliderTrack.addEventListener('pointercancel', endSlide);
+
+  // ============================================================
+  // RANGE PANEL (top-left icon opens a small popover with the slider)
+  // ============================================================
+  let rangePanelOpen = false;
+  function openRangePanel(){
+    if(sheetOpen) return;
+    rangePanel.classList.add('open');
+    rangePanelOpen = true;
+    rangeBtn.classList.add('active');
+  }
+  function closeRangePanel(){
+    rangePanel.classList.remove('open');
+    rangePanelOpen = false;
+    rangeBtn.classList.remove('active');
+  }
+  rangeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if(rangePanelOpen) closeRangePanel(); else openRangePanel();
+  });
+  document.addEventListener('click', (e) => {
+    if(!rangePanelOpen) return;
+    if(rangePanel.contains(e.target) || rangeBtn.contains(e.target)) return;
+    closeRangePanel();
+  });
+
+
+  // SHOP INFO SHEET drag-to-close
+  // ============================================================
+  let sheetDragging = false, sheetDragStartY = 0, sheetCardHeight = 0;
+  handle.addEventListener('pointerdown', (e) => {
+    if(!sheetOpen) return;
+    sheetDragging = true;
+    sheetDragStartY = e.clientY;
+    sheetCardHeight = infoCard.offsetHeight;
+    infoCard.style.transition = 'none';
+    handle.setPointerCapture(e.pointerId);
+  });
+  handle.addEventListener('pointermove', (e) => {
+    if(!sheetDragging) return;
+    const delta = Math.max(0, e.clientY - sheetDragStartY);
+    infoCard.style.transform = `translateY(${delta}px)`;
+  });
+  function endSheetDrag(e){
+    if(!sheetDragging) return;
+    sheetDragging = false;
+    infoCard.style.transition = '';
+    infoCard.style.transform = '';
+    const delta = e.clientY - sheetDragStartY;
+    if(delta > sheetCardHeight * 0.28) closeSheet();
+  }
+  handle.addEventListener('pointerup', endSheetDrag);
+  handle.addEventListener('pointercancel', endSheetDrag);
+  handle.addEventListener('click', () => { if(!sheetDragging) closeSheet(); });
+  scrim.addEventListener('click', closeSheet);
+
+  goBtn.addEventListener('click', () => {
+    const original = goBtn.textContent;
+    goBtn.textContent = '지도 앱 연결 중...';
+    setTimeout(() => { goBtn.textContent = original; }, 1400);
+  });
+
+  // ============================================================
+  // COMPASS — pings/rings NEVER rotate (they were dizzying as emoji).
+  // Only the faint background map turns with your heading.
+  // Rotation is accumulated with shortest-path deltas so crossing
+  // north (359°→0°) never triggers a full-circle spin.
+  // ============================================================
+  let compassActive = false, lastHeading = 0;
+  let mapRotationCum = 0, hasHeadingBase = false;
+  const mapRotator = document.getElementById('mapRotator');
+
+  function applyHeadingRotation(heading){
+    if(!hasHeadingBase){
+      hasHeadingBase = true;
+      lastHeading = heading;
+      mapRotationCum = -heading;
+      mapRotator.style.transform = `rotate(${mapRotationCum.toFixed(1)}deg)`;
+      return;
+    }
+    const diff = ((heading - lastHeading + 540) % 360) - 180; // shortest path
+    if (Math.abs(diff) < 1.2) return; // sensor jitter deadband
+    lastHeading = heading;
+    mapRotationCum -= diff; // accumulate → no 360° jumps, ever
+    mapRotator.style.transform = `rotate(${mapRotationCum.toFixed(1)}deg)`;
+  }
+  function handleOrientation(event){
+    let heading;
+    if (typeof event.webkitCompassHeading === 'number') heading = event.webkitCompassHeading;
+    else if (event.alpha !== null) heading = (360 - event.alpha) % 360;
+    else return;
+    applyHeadingRotation(heading);
+  }
+  function startCompass(){
+    const eventName = ('ondeviceorientationabsolute' in window) ? 'deviceorientationabsolute' : 'deviceorientation';
+    window.addEventListener(eventName, handleOrientation);
+    compassActive = true;
+    compassBtn.classList.add('active');
+    setStatus('나침반 켜짐 · 배경 지도가 방향을 따라갑니다', 'ok');
+  }
+  function requestCompass(){
+    if (compassActive) return;
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
+      DeviceOrientationEvent.requestPermission().then((state) => {
+        if (state === 'granted') startCompass();
+        else setStatus('나침반 권한이 거부됐어요', 'error');
+      }).catch(() => setStatus('나침반을 쓸 수 없어요 (HTTPS 필요)', 'error'));
+    } else if ('DeviceOrientationEvent' in window){
+      startCompass();
+    } else {
+      setStatus('이 기기/브라우저는 나침반 센서를 지원하지 않아요', 'error');
+    }
+  }
+  compassBtn.addEventListener('click', () => {
+    // Every tap re-fixes GPS — the app used to keep the position from
+    // wherever it was first opened (e.g. 성수) until a full restart,
+    // so scans in a new city (춘천) still searched the old spot.
+    refreshLocation();
+    requestCompass();
+  });
+
+  // iOS requires an explicit user tap before it will grant sensor access —
+  // that's a hard platform rule, not something we can skip. Everywhere
+  // else (Android, desktop), there's no such gate, so just turn it on
+  // automatically instead of making the user hunt for the button.
+  if (!(typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function')){
+    window.addEventListener('load', () => setTimeout(requestCompass, 300));
+  }
+
+  // ============================================================
+  // TOAST (found-count feedback)
+  // ============================================================
+  function showToast(text){
+    foundToast.textContent = text;
+    foundToast.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => foundToast.classList.remove('show'), 2800);
+  }
+
+  function setVitalStatus(ok){
+    vitalBox.classList.toggle('warn', !ok);
+  }
+
+  // ============================================================
+  // REAL DATA FETCH — the core logic. Kept as simple and defensive
+  // as possible, with a full debug readout after every attempt.
+  // ============================================================
+  // Screen-space positions of currently placed pings, so we can keep new
+  // ones far enough apart to stay individually clickable — dense categories
+  // like 맛집 can have a dozen spots within 50m of each other in real data,
+  // which would otherwise all land on nearly the same pixel.
+  let placedScreenPositions = [];
+  const MIN_PING_SEPARATION_PCT = 4;
+
+  function findNonOverlappingSpot(baseAngleDeg, baseRadiusPct){
+    const currentBoundaryPct = diameterPctFromMeters(currentR) / 2;
+    for(let attempt = 0; attempt < 12; attempt++){
+      const angleJitter = attempt === 0 ? 0 : (Math.random()*90 - 45) * Math.ceil(attempt/2) * 0.3;
+      const radiusJitter = attempt < 2 ? 0 : (Math.random()*6 - 3) * Math.ceil(attempt/3);
+      // clamp to the CURRENTLY SCANNED radius's own visual boundary, not the
+      // absolute 1km max — otherwise anti-overlap jitter could push a ping
+      // out past the active zone ring, making it look like it's outside range
+      const radiusPct = Math.max(2, Math.min(currentBoundaryPct, baseRadiusPct + radiusJitter));
+      const rad = (baseAngleDeg + angleJitter) * Math.PI/180;
+      const x = 50 + radiusPct * Math.cos(rad);
+      const y = 50 + radiusPct * Math.sin(rad);
+      const overlaps = placedScreenPositions.some(p => {
+        const dx = x - p.x, dy = y - p.y;
+        return Math.sqrt(dx*dx + dy*dy) < MIN_PING_SEPARATION_PCT;
+      });
+      if(!overlaps) return { x, y };
+    }
+    return null; // couldn't find a clear spot after several tries — skip it
+  }
+
+  function renderPing(place, distNum, cat){
+    const screenAngle = bearingToScreenAngle(userLat, userLng, Number(place.y), Number(place.x));
+    const radiusPct = Math.min(MAX_RADIUS_PCT, (distNum / MAX_M) * MAX_RADIUS_PCT);
+
+    const spot = findNonOverlappingSpot(screenAngle, radiusPct);
+    if(!spot) return null; // too crowded here — skip rather than render an unclickable overlap
+    placedScreenPositions.push(spot);
+
+    const tagParts = (place.category_name || '').split('>');
+    const tag = tagParts[tagParts.length - 1].trim() || cat.label;
+
+    const btn = document.createElement('button');
+    btn.className = 'ping';
+    const emoji = PING_EMOJI[currentMode] || cat.icon;
+    if(currentMode === 'cat'){
+      btn.classList.add('emoji-ping', 'paw-ping');
+      btn.innerHTML = PAW_SVG; // single SVG paw instead of the 🐾 double-print emoji
+    } else if(emoji){
+      btn.classList.add('emoji-ping');
+      btn.textContent = emoji;
+    }
+    btn.style.left = spot.x + '%';
+    btn.style.top = spot.y + '%';
+    btn.style.animationDelay = (Math.random()*1.2).toFixed(2) + 's';
+    btn.setAttribute('aria-label', place.place_name);
+
+    btn.dataset.name = place.place_name;
+    btn.dataset.tag  = tag;
+    btn.dataset.dist = '도보 약 ' + distNum + 'm';
+    btn.dataset.lat  = place.y;
+    btn.dataset.lng  = place.x;
+
+    btn.addEventListener('click', () => {
+      if(selectedPing) selectedPing.classList.remove('selected');
+      btn.classList.add('selected');
+      selectedPing = btn;
+      shopName.textContent = btn.dataset.name;
+      shopTag.textContent = btn.dataset.tag;
+      shopDist.textContent = btn.dataset.dist;
+      goBtn.onclick = () => {
+        const url = `https://map.kakao.com/link/to/${encodeURIComponent(btn.dataset.name)},${btn.dataset.lat},${btn.dataset.lng}`;
+        window.open(url, '_blank');
+      };
+      const accentHex = CAT_HEX[cat.cls] || '#00ff66';
+      currentShopData = { name: btn.dataset.name, tag: btn.dataset.tag, dist: btn.dataset.dist, accent: accentHex };
+      logDiscovery(currentShopData);
+      openSheet();
+    });
+
+    pingsEl.appendChild(btn);
+    allPings.push({ el: btn, distNum });
+    return btn;
+  }
+
+  function shuffleArray(arr){
+    const a = arr.slice();
+    for(let i = a.length - 1; i > 0; i--){
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  // ============================================================
+  // REST API SEARCH — bypasses kakao.maps.services.Places entirely,
+  // since that SDK path was failing silently (callback firing with a
+  // null status, no network request ever made). Calling the REST
+  // endpoint directly with fetch() gives us a real HTTP status and
+  // response body to work with, and doesn't depend on the JS SDK
+  // being fully initialized at all.
+  //
+  // 카카오 개발자 콘솔 > 내 애플리케이션 > 앱 키 에서 "REST API 키"를
+  // 복사해 아래 REST_API_KEY 값을 채워주세요 (자바스크립트 키와는 다른 키입니다).
+  // ============================================================
+  const REST_API_KEY = 'f758cc219e185285ffb97c1cbb032c04';
+
+  async function searchCategoryREST(code, lat, lng, page, radiusM){
+    const url = `https://dapi.kakao.com/v2/local/search/category.json?category_group_code=${code}&x=${lng}&y=${lat}&radius=${radiusM}&sort=accuracy&page=${page}&size=15`;
+    const res = await fetch(url, {
+      headers: { Authorization: `KakaoAK ${REST_API_KEY}` }
+    });
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch(e){ /* leave json null, raw text still logged */ }
+    return { httpStatus: res.status, ok: res.ok, json, raw: text };
+  }
+
+  // Kakao caps category search at 3 pages × 15 results = 45 max, sorted by
+  // distance. Requesting the ACTUAL selected radius (not a fixed 20km) is
+  // essential — otherwise, in a dense area, the nearest 45 results overall
+  // might all sit inside 300–500m, and widening the radius slider would
+  // never surface anything farther, since we'd never have fetched it.
+  async function searchCategoryAllPages(code, lat, lng, radiusM){
+    let allDocs = [];
+    let firstResult = null;
+    for(let page = 1; page <= 3; page++){
+      const result = await searchCategoryREST(code, lat, lng, page, radiusM);
+      if(page === 1) firstResult = result;
+      if(!result.ok || !result.json) break;
+      const docs = result.json.documents || [];
+      allDocs = allDocs.concat(docs);
+      const isEnd = result.json.meta && result.json.meta.is_end;
+      if(isEnd || docs.length === 0) break;
+    }
+    return { docs: allDocs, first: firstResult };
+  }
+
+  async function searchKeywordREST(query, lat, lng, page, radiusM){
+    const url = `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(query)}&x=${lng}&y=${lat}&radius=${radiusM}&sort=accuracy&page=${page}&size=15`;
+    const res = await fetch(url, { headers: { Authorization: `KakaoAK ${REST_API_KEY}` } });
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch(e){}
+    return { httpStatus: res.status, ok: res.ok, json, raw: text };
+  }
+  async function searchKeywordAllPages(query, lat, lng, radiusM){
+    let allDocs = [];
+    let firstResult = null;
+    for(let page = 1; page <= 3; page++){
+      const result = await searchKeywordREST(query, lat, lng, page, radiusM);
+      if(page === 1) firstResult = result;
+      if(!result.ok || !result.json) break;
+      const docs = result.json.documents || [];
+      allDocs = allDocs.concat(docs);
+      const isEnd = result.json.meta && result.json.meta.is_end;
+      if(isEnd || docs.length === 0) break;
+    }
+    return { docs: allDocs, first: firstResult };
+  }
+
+  function fetchRealPings(){
+    clearPings();
+    const cat = CATEGORY[currentCat];
+    const subKey = currentSubcat[currentCat];
+    const subDef = SUBCATS[currentCat] ? SUBCATS[currentCat].find(s => s.key === subKey) : null;
+    const subQuery = subDef && subDef.query;
+    // categories with no official Kakao category code (e.g. 화장실) must
+    // always go through keyword search, regardless of subcategory state
+    const useKeyword = !!subQuery || !cat.code;
+    const keywordText = subQuery || cat.keyword;
+
+    const dbg = [];
+    dbg.push(`[스캔] ${new Date().toLocaleTimeString()}`);
+    dbg.push(`방식: REST API 직접 호출 (${useKeyword ? 'keyword' : 'category'})`);
+    dbg.push(`카테고리: ${cat.code || '(코드 없음)'} (${cat.label})${subQuery ? ' · 세부: ' + subDef.label : ''}`);
+    dbg.push(`중심좌표: ${userLat.toFixed(6)}, ${userLng.toFixed(6)} (${locationIsReal ? '실제 GPS' : '기본값'})`);
+    dbg.push(`반경(m): ${Math.round(currentR)}`);
+
+    if(REST_API_KEY === 'YOUR_REST_API_KEY'){
+      dbg.push('→ REST_API_KEY가 아직 설정되지 않았어요. 카카오 개발자 콘솔에서 REST API 키를 복사해 코드에 넣어주세요.');
+      debugLog(dbg);
+      showToast('REST API 키를 설정해주세요');
+      setVitalStatus(false);
+      return;
+    }
+
+    dbg.push('→ fetch() 호출 시도 (최대 3페이지)...');
+    debugLog(dbg);
+
+    const MAX_DISPLAY = 15;
+    const searchPromise = useKeyword
+      ? searchKeywordAllPages(keywordText, userLat, userLng, Math.round(currentR))
+      : searchCategoryAllPages(cat.code, userLat, userLng, Math.round(currentR));
+
+    searchPromise.then(({ docs, first }) => {
+      if(!first || !first.ok || !first.json){
+        const status = first ? first.httpStatus : 'unknown';
+        const raw = first ? first.raw.slice(0, 300) : '(응답 없음)';
+        dbg.push(`HTTP 상태 코드: ${status}`);
+        dbg.push(`→ 응답 원문: ${raw}`);
+        debugLog(dbg);
+        showToast(`요청 실패 (HTTP ${status})`);
+        setVitalStatus(false);
+        return;
+      }
+      setVitalStatus(true);
+
+      const rawCount = docs.length;
+      dbg.push(`HTTP 상태 코드: ${first.httpStatus}`);
+      dbg.push(`원본 결과 개수(페이지 합산): ${rawCount}`);
+
+      // Prefer Kakao's own distance value (confirmed reliable via the REST
+      // endpoint), falling back to our own coordinate-based calculation
+      // only if it's missing/malformed for a particular place.
+      //
+      // NOTE: this is still straight-line (직선) distance — Kakao's free
+      // Local API doesn't include real walking-route distance (that's a
+      // separately-gated Kakao Mobility Directions API requiring approval).
+      // We apply a standard pedestrian "circuity factor" (~1.3x, a common
+      // urban-planning estimate for how much longer real walking routes
+      // are vs. straight-line) so the number shown is a closer approximation
+      // to what you'd actually walk, rather than pure as-the-crow-flies.
+      const WALK_CIRCUITY_FACTOR = 1.3;
+
+      const inRange = docs
+        .map(place => {
+          let straightLine = Math.round(Number(place.distance));
+          if(!straightLine || isNaN(straightLine)){
+            straightLine = Math.round(haversineMeters(userLat, userLng, Number(place.y), Number(place.x)));
+          }
+          const dist = Math.round(straightLine * WALK_CIRCUITY_FACTOR);
+          return { place, dist, straightLine };
+        })
+        .filter(item => item.straightLine <= currentR);
+
+      // Split into near/mid/far thirds of the current radius and sample
+      // from each band separately — otherwise a purely random draw from
+      // the raw pool still tends to be near-heavy, since dense areas have
+      // far more candidates close by than far away.
+      const band1 = currentR / 3, band2 = currentR * 2 / 3;
+      const nearBand = shuffleArray(inRange.filter(i => i.straightLine <= band1));
+      const midBand  = shuffleArray(inRange.filter(i => i.straightLine > band1 && i.straightLine <= band2));
+      const farBand  = shuffleArray(inRange.filter(i => i.straightLine > band2));
+
+      dbg.push(`반경(${Math.round(currentR)}m) 안 개수: ${inRange.length} (근거리 ${nearBand.length} / 중거리 ${midBand.length} / 원거리 ${farBand.length})`);
+      dbg.push('--- 샘플 (최대 5개, 반경 안) ---');
+      inRange.slice(0, 5).forEach((item, idx) => {
+        dbg.push(`${idx+1}. ${item.place.place_name} | 표시거리(도보추정)=${item.dist}m | 직선거리=${item.straightLine}m | 카카오원본="${item.place.distance}"`);
+      });
+
+      // draw roughly evenly from each band (round-robin), then top up
+      // with whatever's left over if some bands are thin — this keeps a
+      // different, spread-out mix each time SCAN is pressed
+      const perBand = Math.ceil(MAX_DISPLAY / 3);
+      const picked = [];
+      [nearBand, midBand, farBand].forEach(band => {
+        picked.push(...band.slice(0, perBand));
+      });
+      const pickedSet = new Set(picked);
+      const leftovers = shuffleArray(inRange.filter(i => !pickedSet.has(i)));
+      const combined = shuffleArray(picked).concat(leftovers).slice(0, inRange.length);
+
+      let shown = 0;
+      let skippedOverlap = 0;
+      for(const item of combined){
+        if(shown >= MAX_DISPLAY) break;
+        const btn = renderPing(item.place, item.dist, cat);
+        if(!btn){ skippedOverlap++; continue; }
+        const i = shown++;
+        requestAnimationFrame(() => {
+          setTimeout(() => { if(btn) btn.classList.add('show'); }, 30 + i*70);
+        });
+      }
+
+      dbg.push(`화면에 표시된 개수: ${shown}${skippedOverlap ? ` (겹쳐서 건너뜀: ${skippedOverlap})` : ''}`);
+      debugLog(dbg);
+
+      if(shown > 0){
+        showToast(`${shown}곳 발견`);
+      } else if(rawCount > 0){
+        showToast(`반경 밖이에요 (원본 ${rawCount}개, 반경을 늘려보세요)`);
+      } else {
+        showToast('주변에 아직 없어요');
+      }
+    }).catch((err) => {
+      dbg.push(`→ fetch 예외 발생: ${err.name}: ${err.message}`);
+      dbg.push('→ CORS 차단이거나 네트워크 오류일 수 있어요. 개발자 도구 Console 탭도 확인해보세요.');
+      debugLog(dbg);
+      showToast('스캔 중 오류 발생 (진단 정보 확인)');
+      setVitalStatus(false);
+    });
+  }
+
+  // ============================================================
+  // ============================================================
+  // SCAN SOUND — synthesized radar "ping" via Web Audio API (no audio
+  // file needed). Muted/unmuted with the speaker icon next to compass.
+  // ============================================================
+  let soundEnabled = true;
+  let audioCtx = null;
+
+  function ensureAudioCtx(){
+    if(!audioCtx){
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if(!Ctx) return null;
+      audioCtx = new Ctx();
+    }
+    if(audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  }
+
+  function tone(ctx, freq, startAt, dur, type, peak){
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type || 'sine';
+    osc.frequency.setValueAtTime(freq, startAt);
+    gain.gain.setValueAtTime(0.0001, startAt);
+    gain.gain.exponentialRampToValueAtTime(peak || 0.2, startAt + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + dur);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(startAt);
+    osc.stop(startAt + dur + 0.05);
+    return osc;
+  }
+
+  function playScanSound(){
+    if(!soundEnabled) return;
+    const ctx = ensureAudioCtx();
+    if(!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      if(currentMode === 'cat'){
+        // playful upward "chirp" then a little downward mew
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(420, now);
+        o.frequency.exponentialRampToValueAtTime(950, now + 0.12);
+        o.frequency.exponentialRampToValueAtTime(650, now + 0.26);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.exponentialRampToValueAtTime(0.2, now + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
+        o.connect(g).connect(ctx.destination);
+        o.start(now); o.stop(now + 0.35);
+        tone(ctx, 880, now + 0.4, 0.2, 'triangle', 0.14);
+      } else if(currentMode === 'gyaru'){
+        // sparkly ascending 3-note chime (magical-girl transformation vibe)
+        tone(ctx, 880, now, 0.22, 'sine', 0.18);
+        tone(ctx, 1108, now + 0.12, 0.22, 'sine', 0.18);
+        tone(ctx, 1318, now + 0.24, 0.3, 'sine', 0.2);
+      } else {
+        // default: two-tone radar "blip"
+        const osc1 = ctx.createOscillator();
+        const gain1 = ctx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(760, now);
+        osc1.frequency.exponentialRampToValueAtTime(1500, now + 0.14);
+        gain1.gain.setValueAtTime(0.0001, now);
+        gain1.gain.exponentialRampToValueAtTime(0.22, now + 0.02);
+        gain1.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+        osc1.connect(gain1).connect(ctx.destination);
+        osc1.start(now);
+        osc1.stop(now + 0.6);
+
+        const osc2 = ctx.createOscillator();
+        const gain2 = ctx.createGain();
+        osc2.type = 'sine';
+        osc2.frequency.setValueAtTime(560, now + 0.4);
+        gain2.gain.setValueAtTime(0.0001, now + 0.4);
+        gain2.gain.exponentialRampToValueAtTime(0.16, now + 0.42);
+        gain2.gain.exponentialRampToValueAtTime(0.0001, now + 0.85);
+        osc2.connect(gain2).connect(ctx.destination);
+        osc2.start(now + 0.4);
+        osc2.stop(now + 0.9);
+      }
+    } catch(e){ /* audio not available on this device — fail silently */ }
+  }
+
+  function playModeSelectSound(mode){
+    if(!soundEnabled) return;
+    const ctx = ensureAudioCtx();
+    if(!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      if(mode === 'cat') tone(ctx, 700, now, 0.18, 'triangle', 0.16);
+      else if(mode === 'gyaru') { tone(ctx, 1046, now, 0.15, 'sine', 0.16); tone(ctx, 1318, now+0.1, 0.2, 'sine', 0.16); }
+      else if(mode === 'ghost') {
+        // spooky wavering "woo~" — a slow vibrato sweep down
+        const osc = tone(ctx, 440, now, 0.7, 'sine', 0.14);
+        osc.frequency.setValueAtTime(440, now);
+        osc.frequency.linearRampToValueAtTime(280, now + 0.35);
+        osc.frequency.linearRampToValueAtTime(340, now + 0.55);
+        osc.frequency.linearRampToValueAtTime(220, now + 0.7);
+      }
+      else tone(ctx, 600, now, 0.12, 'sine', 0.14);
+    } catch(e){ /* fail silently */ }
+  }
+
+  soundBtn.addEventListener('click', () => {
+    soundEnabled = !soundEnabled;
+    soundBtn.textContent = soundEnabled ? '🔊' : '🔇';
+    soundBtn.classList.toggle('active', soundEnabled);
+    soundBtn.title = soundEnabled ? '효과음 끄기' : '효과음 켜기';
+    if(soundEnabled) ensureAudioCtx(); // warm up on the gesture that turns it on
+  });
+
+  // ============================================================
+  // SCAN BUTTON
+  // ============================================================
+  scanBtn.addEventListener('click', () => {
+    if(scanning) return;
+    scanning = true;
+    hasScannedOnce = true;
+    closeSheet();
+    // NOTE: the subcategory dropdown intentionally stays open across
+    // scans — closing it forced users to re-open 맛집 just to switch
+    // 한식 → 중식 between scans.
+    modeSidebar.classList.remove('open');
+    clearPings();
+    updateHintVisibility();
+    scanBtn.disabled = true;
+    scanBtn.classList.add('scanning');
+    playScanSound();
+
+    const radarPx = radar.getBoundingClientRect().width;
+    const diaPct = diameterPctFromMeters(currentR);
+    const targetPx = radarPx * (diaPct/100);
+    const rippleScale = Math.max(2, targetPx / 10);
+    radar.style.setProperty('--ripple-scale', rippleScale.toFixed(2));
+
+    sweep.classList.remove('scanning');
+    void sweep.offsetWidth;
+    sweep.classList.add('scanning');
+
+    ripples.forEach((r, idx) => {
+      r.classList.remove('go','d2','d3');
+      void r.offsetWidth;
+      r.classList.add('go');
+      if(idx===1) r.classList.add('d2');
+      if(idx===2) r.classList.add('d3');
+    });
+
+    setTimeout(() => {
+      sweep.classList.remove('scanning');
+      scanBtn.disabled = false;
+      scanBtn.classList.remove('scanning');
+      scanning = false;
+      fetchRealPings();
+      updateHintVisibility();
+    }, 2000);
+  });
+
+  // ============================================================
+  // APP INSTALL (PWA) — Android Chrome fires `beforeinstallprompt`
+  // when the app passes install criteria; we stash it and trigger the
+  // REAL install dialog from our own 📲 button ("바로가기 만들기"가
+  // 아니라 정식 앱 설치 프롬프트). iOS has no install API at all,
+  // so there we show the Safari share-sheet instructions instead.
+  // ============================================================
+  const installBtn = document.getElementById('installBtn');
+  let deferredInstallPrompt = null;
+  const isStandaloneApp = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  const isIOSDevice = /iphone|ipad|ipod/i.test(navigator.userAgent);
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    if(!isStandaloneApp) installBtn.classList.add('show');
+  });
+
+  if(isIOSDevice && !isStandaloneApp){
+    installBtn.classList.add('show');
+  }
+
+  installBtn.addEventListener('click', () => {
+    if(deferredInstallPrompt){
+      deferredInstallPrompt.prompt();
+      deferredInstallPrompt.userChoice.then((choice) => {
+        if(choice.outcome === 'accepted') installBtn.classList.remove('show');
+        deferredInstallPrompt = null;
+      });
+    } else if(isIOSDevice){
+      showToast('Safari 하단 공유(⬆️) → "홈 화면에 추가"로 설치돼요');
+    } else {
+      showToast('브라우저 메뉴에서 "앱 설치"를 눌러주세요');
+    }
+  });
+
+  window.addEventListener('appinstalled', () => {
+    installBtn.classList.remove('show');
+    showToast('RDR 설치 완료! 홈 화면에서 실행하세요 🎉');
+  });
+
+  // ============================================================
+  // INIT
+  // ============================================================
+  applyRadius(MIN_M, { silent:true });
+})();
+</script>
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(() => {
+        // non-fatal — app still works fully without the service worker,
+        // it just won't get the instant-load/offline-shell benefit
+      });
+    });
+  }
+</script>
+</body>
+</html>
